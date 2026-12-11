@@ -1,0 +1,193 @@
+#pragma once
+#include <iostream>
+#include <stdexcept>
+
+using namespace std;
+
+template <typename T>
+class LinkedList
+{
+private:
+
+    struct Node
+    {
+        T data;
+        Node* next;
+
+        Node(const T& value)
+        {
+            data = value;
+            next = nullptr;
+        }
+    };
+
+    Node* head;
+    Node* tail;
+    int count;
+
+public:
+
+    // Constructor
+    LinkedList()
+    {
+        head = nullptr;
+        tail = nullptr;
+        count = 0;
+    }
+
+    // Destructor
+    ~LinkedList()
+    {
+        clear();
+    }
+
+    // Copy constructor
+    LinkedList(const LinkedList& other)
+    {
+        head = nullptr;
+        tail = nullptr;
+        count = 0;
+
+        Node* current = other.head;
+
+        while (current != nullptr)
+        {
+            append(current->data);
+            current = current->next;
+        }
+    }
+
+    // Assignment operator
+    LinkedList& operator=(const LinkedList& other)
+    {
+        if (this != &other)
+        {
+            clear();
+
+            Node* current = other.head;
+
+            while (current != nullptr)
+            {
+                append(current->data);
+                current = current->next;
+            }
+        }
+
+        return *this;
+    }
+
+    // Insert at the end
+    void append(const T& value)
+    {
+        Node* newNode = new Node(value);
+
+        if (head == nullptr)
+        {
+            head = newNode;
+            tail = newNode;
+        }
+        else
+        {
+            tail->next = newNode;
+            tail = newNode;
+        }
+
+        count++;
+    }
+
+    // Get element by index
+    T& get(int index)
+    {
+        if (index < 0 || index >= count)
+        {
+            throw out_of_range("Invalid index");
+        }
+
+        Node* current = head;
+
+        for (int i = 0; i < index; i++)
+        {
+            current = current->next;
+        }
+
+        return current->data;
+    }
+
+    // Remove element by index
+    bool remove(int index)
+    {
+        if (index < 0 || index >= count)
+        {
+            return false;
+        }
+
+        Node* current = head;
+        Node* previous = nullptr;
+
+        for (int i = 0; i < index; i++)
+        {
+            previous = current;
+            current = current->next;
+        }
+
+        if (previous == nullptr)
+        {
+            head = current->next;
+        }
+        else
+        {
+            previous->next = current->next;
+        }
+
+        if (current == tail)
+        {
+            tail = previous;
+        }
+
+        delete current;
+        count--;
+
+        return true;
+    }
+
+    // Get number of elements
+    int size() const
+    {
+        return count;
+    }
+
+    // Check whether list is empty
+    bool isEmpty() const
+    {
+        return head == nullptr;
+    }
+
+    // Delete all nodes
+    void clear()
+    {
+        while (head != nullptr)
+        {
+            Node* temp = head;
+            head = head->next;
+
+            delete temp;
+        }
+
+        tail = nullptr;
+        count = 0;
+    }
+
+    // Display list
+    void display() const
+    {
+        Node* current = head;
+
+        while (current != nullptr)
+        {
+            cout << current->data << " -> ";
+            current = current->next;
+        }
+
+        cout << "NULL" << endl;
+    }
+};
