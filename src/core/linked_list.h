@@ -2,8 +2,6 @@
 #include <iostream>
 #include <stdexcept>
 
-using namespace std;
-
 template <typename T>
 class LinkedList
 {
@@ -100,7 +98,7 @@ public:
     {
         if (index < 0 || index >= count)
         {
-            throw out_of_range("Invalid index");
+            throw std::out_of_range("Invalid index");
         }
 
         Node* current = head;
@@ -184,10 +182,10 @@ public:
 
         while (current != nullptr)
         {
-            cout << current->data << " -> ";
+            std::cout << current->data << " -> ";
             current = current->next;
         }
 
-        cout << "NULL" << endl;
+        std::cout << "NULL" << std::endl;
     }
 };

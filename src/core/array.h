@@ -1,7 +1,6 @@
 #pragma once
 #include <iostream>
 #include <stdexcept>
-using namespace std;
 
 template <typename T>
 class Array
@@ -98,7 +97,7 @@ public:
     {
         if (index < 0 || index >= currentSize)
         {
-            throw out_of_range("Invalid array index");
+            throw std::out_of_range("Invalid array index");
         }
 
         return data[index];
@@ -108,7 +107,7 @@ public:
     {
         if (index < 0 || index >= currentSize)
         {
-            throw out_of_range("Invalid array index");
+            throw std::out_of_range("Invalid array index");
         }
 
         return data[index];
@@ -145,9 +144,9 @@ public:
     {
         for (int i = 0; i < currentSize; i++)
         {
-            cout << data[i] << " ";
+            std::cout << data[i] << " ";
         }
 
-        cout << endl;
+        std::cout << std::endl;
     }
 };
