@@ -1,4 +1,4 @@
-#pragma once         // Represents a fixed size section of our virtual disk where file content will be stored.
+#pragma once // Represents a fixed size section of our virtual disk where file content will be stored.
 #include <string>
 
 struct Block

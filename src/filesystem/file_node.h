@@ -1,4 +1,4 @@
-#pragma once         // Represents a file including its name content and size
+#pragma once // Represents a file including its name content and size
 #include <string>
 #include "block.h"
 
@@ -11,7 +11,7 @@ struct FileNode
     int size;
     int blockCount;
 
-    Block* firstBlock;
+    Block *firstBlock;
 
     FileNode()
     {

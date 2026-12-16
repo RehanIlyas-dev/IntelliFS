@@ -23,13 +23,13 @@ Progress is measured against the 18-day milestone plan. The notes below are curr
 
 ## Current Progress
 
-| Milestone | Scope                                                    | Status                                           |
-| --------- | -------------------------------------------------------- | ------------------------------------------------ |
-| M1.1      | Project setup, Qt6 and CMake, Git workflow               | Complete, merged to main in pull request #1      |
-| M1.2      | Array, Linked List, N-ary Tree, test programs            | Complete                                         |
-| M2.1      | HashMap with separate chaining, Stack                    | Code and tests ready on `rehan`, not committed |
-| M2.2      | FileSystem class joining the structures                  | Not started                                      |
-| M3 to M9  | File operations, UI, persistence, testing, documentation | Not started                                      |
+| Milestone | Scope                                                    | Status                                      |
+| --------- | -------------------------------------------------------- | ------------------------------------------- |
+| M1.1      | Project setup, Qt6 and CMake, Git workflow               | Complete, merged to main in pull request #1 |
+| M1.2      | Array, Linked List, N-ary Tree, test programs            | Complete                                    |
+| M2.1      | HashMap with separate chaining, Stack                    | Code and tests ready on `rehan`           |
+| M2.2      | FileSystem class joining the structures                  | Not started                                 |
+| M3 to M9  | File operations, UI, persistence, testing, documentation | Not started                                 |
 
 ## Implemented Components
 
@@ -56,7 +56,6 @@ cmake -S . -B build
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
-
 
 ## Project Structure
 

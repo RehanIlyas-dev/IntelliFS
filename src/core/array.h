@@ -6,7 +6,7 @@ template <typename T>
 class Array
 {
 private:
-    T* data;
+    T *data;
     int currentSize;
     int capacity;
 
@@ -14,7 +14,7 @@ private:
     {
         int newCapacity = capacity * 2;
 
-        T* newData = new T[newCapacity];
+        T *newData = new T[newCapacity];
 
         for (int i = 0; i < currentSize; i++)
         {
@@ -47,7 +47,7 @@ public:
     }
 
     // Copy constructor
-    Array(const Array& other)
+    Array(const Array &other)
     {
         capacity = other.capacity;
         currentSize = other.currentSize;
@@ -61,11 +61,11 @@ public:
     }
 
     // Copy assignment
-    Array& operator=(const Array& other)
+    Array &operator=(const Array &other)
     {
         if (this != &other)
         {
-            T* newData = new T[other.capacity];
+            T *newData = new T[other.capacity];
 
             for (int i = 0; i < other.currentSize; i++)
             {
@@ -82,7 +82,7 @@ public:
         return *this;
     }
 
-    void insert(const T& value)
+    void insert(const T &value)
     {
         if (currentSize == capacity)
         {
@@ -93,7 +93,7 @@ public:
         currentSize++;
     }
 
-    T& get(int index)
+    T &get(int index)
     {
         if (index < 0 || index >= currentSize)
         {
@@ -103,7 +103,7 @@ public:
         return data[index];
     }
 
-    const T& get(int index) const
+    const T &get(int index) const
     {
         if (index < 0 || index >= currentSize)
         {

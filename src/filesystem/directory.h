@@ -1,4 +1,4 @@
-#pragma once        // Represents a folder. It can contain other folders and files
+#pragma once // Represents a folder. It can contain other folders and files
 #include <string>
 
 struct FileNode;
@@ -10,11 +10,11 @@ struct Directory
 {
     std::string name;
 
-    Directory* parent;
-    Directory* firstChild;
-    Directory* nextSibling;
+    Directory *parent;
+    Directory *firstChild;
+    Directory *nextSibling;
 
-    LinkedList<FileNode>* files;
+    LinkedList<FileNode> *files;
 
     Directory()
     {

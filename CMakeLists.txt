@@ -24,6 +24,7 @@ add_executable(test_directory tests/test_directory.cpp)
 add_executable(test_nary_tree tests/test_nary_tree.cpp)
 add_executable(test_stack tests/test_stack.cpp)
 add_executable(test_hash_map tests/test_hash_map.cpp)
+add_executable(test_block_manager tests/test_block_manager.cpp)
 
 
 add_test(NAME array COMMAND test_array)
@@ -32,3 +33,4 @@ add_test(NAME directory COMMAND test_directory)
 add_test(NAME nary_tree COMMAND test_nary_tree)
 add_test(NAME stack COMMAND test_stack)
 add_test(NAME hash_map COMMAND test_hash_map)
+add_test(NAME block_manager COMMAND test_block_manager)

@@ -74,14 +74,14 @@ int main()
 
     for (int i = 0; i < 100; i++)
     {
-        int* value = growingMap.find(i);
+        int *value = growingMap.find(i);
 
         assert(value != nullptr);
         assert(*value == i * 10);
     }
 
     // Test value modification through find()
-    int* value = growingMap.find(5);
+    int *value = growingMap.find(5);
 
     assert(value != nullptr);
 
@@ -89,9 +89,9 @@ int main()
     assert(*growingMap.find(5) == 999);
 
     // Test const lookup
-    const HashMap<int, int>& constMap = growingMap;
+    const HashMap<int, int> &constMap = growingMap;
 
-    const int* constValue = constMap.find(5);
+    const int *constValue = constMap.find(5);
 
     assert(constValue != nullptr);
     assert(*constValue == 999);
@@ -100,7 +100,7 @@ int main()
     int visitedCount = 0;
 
     growingMap.forEach(
-        [&](const int& key, const int& storedValue)
+        [&](const int &key, const int &storedValue)
         {
             assert(key >= 0 && key < 100);
 
@@ -110,8 +110,7 @@ int main()
             }
 
             visitedCount++;
-        }
-    );
+        });
 
     assert(visitedCount == 100);
 
