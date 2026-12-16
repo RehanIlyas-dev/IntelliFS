@@ -1,0 +1,72 @@
+#include <cassert>
+#include <iostream>
+#include <stdexcept>
+
+#include "../src/filesystem/block_manager.h"
+
+int main()
+{
+    BlockManager disk(10);
+
+    // Initial disk state
+    assert(disk.capacity() == 10);
+    assert(disk.usedBlockCount() == 0);
+    assert(disk.freeBlockCount() == 10);
+
+    // Check block IDs and initial state
+    for (int i = 0; i < disk.capacity(); i++)
+    {
+        assert(disk.getBlock(i).blockId == i);
+        assert(!disk.getBlock(i).isUsed);
+    }
+
+    // Modify a block
+    Block &block = disk.getBlock(3);
+
+    block.isUsed = true;
+    block.data = "Hello IntelliFS";
+
+    assert(disk.getBlock(3).isUsed);
+    assert(disk.getBlock(3).data == "Hello IntelliFS");
+
+    // Check usage statistics
+    assert(disk.usedBlockCount() == 1);
+    assert(disk.freeBlockCount() == 9);
+
+    // Test const access
+    const BlockManager &constDisk = disk;
+
+    assert(constDisk.getBlock(3).data == "Hello IntelliFS");
+
+    // Test invalid block IDs
+    bool invalidBlockThrew = false;
+
+    try
+    {
+        disk.getBlock(10);
+    }
+    catch (const std::out_of_range &)
+    {
+        invalidBlockThrew = true;
+    }
+
+    assert(invalidBlockThrew);
+
+    // Test invalid disk size
+    bool invalidSizeThrew = false;
+
+    try
+    {
+        BlockManager invalidDisk(0);
+    }
+    catch (const std::invalid_argument &)
+    {
+        invalidSizeThrew = true;
+    }
+
+    assert(invalidSizeThrew);
+
+    std::cout << "All BlockManager tests passed successfully.\n";
+
+    return 0;
+}

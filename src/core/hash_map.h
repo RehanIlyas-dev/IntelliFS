@@ -174,7 +174,7 @@ public:
     int bucketCount() const
     {
         return buckets.size();
-    }
+    } const
 
     double loadFactor() const
     {
