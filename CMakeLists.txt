@@ -12,7 +12,7 @@ set(CMAKE_AUTORCC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Widgets)
 
-add_executable(IntelliFS src/main.cpp)
+add_executable(IntelliFS src/main.cpp src/filesystem/file_system.cpp)
 
 target_link_libraries(IntelliFS PRIVATE Qt6::Widgets)
 
@@ -25,6 +25,8 @@ add_executable(test_nary_tree tests/test_nary_tree.cpp)
 add_executable(test_stack tests/test_stack.cpp)
 add_executable(test_hash_map tests/test_hash_map.cpp)
 add_executable(test_block_manager tests/test_block_manager.cpp)
+add_executable(test_file_index tests/test_file_index.cpp)
+add_executable(test_file_system src/filesystem/file_system.cpp tests/test_file_system.cpp)
 
 
 add_test(NAME array COMMAND test_array)
@@ -34,3 +36,5 @@ add_test(NAME nary_tree COMMAND test_nary_tree)
 add_test(NAME stack COMMAND test_stack)
 add_test(NAME hash_map COMMAND test_hash_map)
 add_test(NAME block_manager COMMAND test_block_manager)
+add_test(NAME file_index COMMAND test_file_index)
+add_test(NAME file_system COMMAND test_file_system)
