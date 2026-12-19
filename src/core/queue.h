@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <iostream>
@@ -11,21 +10,20 @@ private:
     struct Node
     {
         T data;
-        Node* next;
+        Node *next;
 
-        Node(const T& value)
+        Node(const T &value)
         {
             data = value;
             next = nullptr;
         }
     };
 
-    Node* frontNode;
-    Node* rearNode;
+    Node *frontNode;
+    Node *rearNode;
     int count;
 
 public:
-
     // Constructor
     Queue()
     {
@@ -41,14 +39,14 @@ public:
     }
 
     // Prevent shallow copying
-    Queue(const Queue&) = delete;
+    Queue(const Queue &) = delete;
 
-    Queue& operator=(const Queue&) = delete;
+    Queue &operator=(const Queue &) = delete;
 
     // Insert an element at the rear
-    void enqueue(const T& value)
+    void enqueue(const T &value)
     {
-        Node* newNode = new Node(value);
+        Node *newNode = new Node(value);
 
         if (frontNode == nullptr)
         {
@@ -72,7 +70,7 @@ public:
             return false;
         }
 
-        Node* temp = frontNode;
+        Node *temp = frontNode;
 
         frontNode = frontNode->next;
 
@@ -88,7 +86,7 @@ public:
     }
 
     // Return the front element
-    T& front()
+    T &front()
     {
         if (frontNode == nullptr)
         {
@@ -98,7 +96,7 @@ public:
         return frontNode->data;
     }
 
-    const T& front() const
+    const T &front() const
     {
         if (frontNode == nullptr)
         {
@@ -109,7 +107,7 @@ public:
     }
 
     // Return the rear element
-    T& rear()
+    T &rear()
     {
         if (rearNode == nullptr)
         {
@@ -119,7 +117,7 @@ public:
         return rearNode->data;
     }
 
-    const T& rear() const
+    const T &rear() const
     {
         if (rearNode == nullptr)
         {
@@ -146,7 +144,7 @@ public:
     {
         while (frontNode != nullptr)
         {
-            Node* temp = frontNode;
+            Node *temp = frontNode;
             frontNode = frontNode->next;
             delete temp;
         }
@@ -158,7 +156,7 @@ public:
     // Display Queue
     void display() const
     {
-        Node* current = frontNode;
+        Node *current = frontNode;
 
         while (current != nullptr)
         {
