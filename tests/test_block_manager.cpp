@@ -66,6 +66,43 @@ int main()
 
     assert(invalidSizeThrew);
 
+    // Test automatic block allocation
+    Block *firstBlock = nullptr;
+    int allocatedCount = 0;
+
+    std::string content(130, 'A');
+
+    assert(
+        disk.allocateBlocks(
+            content,
+            firstBlock,
+            allocatedCount
+        )
+    );
+
+    assert(firstBlock != nullptr);
+    assert(allocatedCount == 3);
+    assert(firstBlock->isUsed);
+    assert(firstBlock[1].isUsed);
+    assert(firstBlock[2].isUsed);
+
+    assert(firstBlock[0].data.length() == 64);
+    assert(firstBlock[1].data.length() == 64);
+    assert(firstBlock[2].data.length() == 2);
+
+    assert(disk.usedBlockCount() == 4);
+
+    // Test releasing allocated blocks
+    disk.releaseBlocks(firstBlock, allocatedCount);
+
+    assert(!firstBlock[0].isUsed);
+    assert(!firstBlock[1].isUsed);
+    assert(!firstBlock[2].isUsed);
+
+    assert(firstBlock[0].data.empty());
+    assert(disk.usedBlockCount() == 1);
+
+
     std::cout << "All BlockManager tests passed successfully.\n";
 
     return 0;

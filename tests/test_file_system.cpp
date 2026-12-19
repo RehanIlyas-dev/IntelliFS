@@ -1,3 +1,4 @@
+
 #include <cassert>
 #include <iostream>
 #include <stdexcept>
@@ -8,26 +9,14 @@
 #include "../src/filesystem/block.h"
 #include "../src/filesystem/directory.h"
 #include "../src/filesystem/file_node.h"
+#include "../src/core/linked_list.h"
 
 int main()
 {
-    // Create files before FileSystem so they outlive its index
-    FileNode documentFile;
-    documentFile.name = "report.txt";
-    documentFile.extension = ".txt";
-    documentFile.content = "Document report";
-
-    FileNode workFile;
-    workFile.name = "report.txt";
-    workFile.extension = ".txt";
-    workFile.content = "Work report";
-
-    // Test that FileSystem cannot be copied
     static_assert(
         !std::is_copy_constructible_v<FileSystem>,
         "FileSystem must not be copyable");
 
-    // Initialize FileSystem with 16 disk blocks
     FileSystem filesystem(16);
 
     // Test root directory
@@ -37,10 +26,283 @@ int main()
     assert(root->name == "Root");
     assert(root->parent == nullptr);
 
-    // Test initial disk state
+    // Test directory creation
+    Directory *documents =
+        filesystem.createDirectory("/Root", "Documents");
+
+    assert(documents != nullptr);
+    assert(documents->name == "Documents");
+    assert(documents->parent == root);
+
+    Directory *work =
+        filesystem.createDirectory("/Root", "Work");
+
+    assert(work != nullptr);
+    assert(work->name == "Work");
+
+    Directory *university =
+        filesystem.createDirectory(
+            "/Root/Documents",
+            "University");
+
+    assert(university != nullptr);
+    assert(university->parent == documents);
+
+    // Test directory searching
+    assert(filesystem.findDirectory("/Root") == root);
+    assert(filesystem.findDirectory("/Root/Documents") == documents);
+    assert(filesystem.findDirectory("/Root/Work") == work);
+
+    assert(
+        filesystem.findDirectory(
+            "/Root/Documents/University") == university);
+
+    assert(filesystem.findDirectory("/Root/Missing") == nullptr);
+
+    // Test invalid and duplicate directories
+    assert(
+        filesystem.createDirectory(
+            "/Root/Missing", "Test") == nullptr);
+
+    assert(
+        filesystem.createDirectory(
+            "/Root", "Documents") == nullptr);
+
+    assert(
+        filesystem.createDirectory(
+            "/Root", "") == nullptr);
+
+    assert(
+        filesystem.createDirectory(
+            "/Root", "New/Folder") == nullptr);
+
+    // Test initial disk capacity
     assert(filesystem.diskCapacity() == 16);
     assert(filesystem.usedBlockCount() == 0);
     assert(filesystem.freeBlockCount() == 16);
+
+    // Test actual file creation
+    const std::string documentContent =
+        "This is my first IntelliFS file.";
+
+    FileNode *createdFile = filesystem.createFile(
+        "/Root/Documents",
+        "report",
+        ".txt",
+        documentContent);
+
+    assert(createdFile != nullptr);
+    assert(createdFile->name == "report");
+    assert(createdFile->extension == ".txt");
+    assert(createdFile->content == documentContent);
+    assert(createdFile->size ==
+           static_cast<int>(documentContent.length()));
+    assert(createdFile->blockCount == 1);
+    assert(createdFile->firstBlock != nullptr);
+
+    // Test that the file is stored inside its directory
+    const LinkedList<FileNode> *documentFiles =
+        filesystem.listFiles("/Root/Documents");
+
+    assert(documentFiles != nullptr);
+    assert(documentFiles->size() == 1);
+
+    // Test file indexing and searching
+    assert(
+        filesystem.findFile(
+            "/Root/Documents/report.txt") == createdFile);
+
+    assert(filesystem.indexedFileCount() == 1);
+    assert(filesystem.usedBlockCount() == 1);
+
+    // Create another file in a different directory
+    FileNode *createdWorkFile = filesystem.createFile(
+        "/Root/Work",
+        "notes",
+        ".txt",
+        "Work related notes.");
+
+    assert(createdWorkFile != nullptr);
+    assert(createdWorkFile->name == "notes");
+    assert(createdWorkFile->extension == ".txt");
+    assert(createdWorkFile->content == "Work related notes.");
+    assert(createdWorkFile->blockCount == 1);
+
+    assert(
+        filesystem.findFile(
+            "/Root/Work/notes.txt") == createdWorkFile);
+
+    assert(filesystem.listFiles("/Root/Work") != nullptr);
+    assert(filesystem.listFiles("/Root/Work")->size() == 1);
+
+    assert(filesystem.indexedFileCount() == 2);
+    assert(filesystem.usedBlockCount() == 2);
+    assert(filesystem.freeBlockCount() == 14);
+
+    // Test duplicate and invalid file creation
+    assert(
+        filesystem.createFile(
+            "/Root/Documents",
+            "report",
+            ".txt",
+            "Duplicate file") == nullptr);
+
+    assert(
+        filesystem.createFile(
+            "/Root/Missing",
+            "test",
+            ".txt",
+            "Test") == nullptr);
+
+    assert(
+        filesystem.createFile(
+            "/Root/Documents",
+            "",
+            ".txt",
+            "Test") == nullptr);
+
+    // Test file indexing separately using external FileNode objects
+    FileNode externalDocumentFile;
+    externalDocumentFile.name = "external_report";
+    externalDocumentFile.extension = ".txt";
+    externalDocumentFile.content = "External document report";
+
+    FileNode externalWorkFile;
+    externalWorkFile.name = "external_report";
+    externalWorkFile.extension = ".txt";
+    externalWorkFile.content = "External work report";
+
+    assert(
+        filesystem.indexFile(
+            "/Root/Documents/external_report.txt",
+            &externalDocumentFile));
+
+    assert(
+        filesystem.indexFile(
+            "/Root/Work/external_report.txt",
+            &externalWorkFile));
+
+    assert(filesystem.indexedFileCount() == 4);
+
+    // Test searching externally indexed files
+    assert(
+        filesystem.findFile(
+            "/Root/Documents/external_report.txt")
+        == &externalDocumentFile);
+
+    assert(
+        filesystem.findFile(
+            "/Root/Work/external_report.txt")
+        == &externalWorkFile);
+
+    assert(
+        filesystem.findFile(
+            "/Root/Missing/file.txt") == nullptr);
+
+    // Test duplicate file indexing
+    FileNode replacementFile;
+
+    assert(
+        !filesystem.indexFile(
+            "/Root/Documents/external_report.txt",
+            &replacementFile));
+
+    assert(filesystem.indexedFileCount() == 4);
+
+    // Test const file searching
+    const FileSystem &constFilesystem = filesystem;
+
+    const FileNode *constFile =
+        constFilesystem.findFile(
+            "/Root/Documents/external_report.txt");
+
+    assert(constFile == &externalDocumentFile);
+    assert(constFile->content == "External document report");
+
+    // Test removing a file index
+    assert(
+        filesystem.removeFileIndex(
+            "/Root/Documents/external_report.txt"));
+
+    assert(
+        filesystem.findFile(
+            "/Root/Documents/external_report.txt") == nullptr);
+
+    assert(
+        filesystem.findFile(
+            "/Root/Work/external_report.txt")
+        == &externalWorkFile);
+
+    assert(filesystem.indexedFileCount() == 3);
+    assert(externalDocumentFile.name == "external_report");
+
+
+    // Test actual file deletion
+    assert(filesystem.deleteFile("/Root/Documents/report.txt"));
+
+    assert(
+        filesystem.findFile("/Root/Documents/report.txt") == nullptr);
+
+    assert(filesystem.listFiles("/Root/Documents")->size() == 0);
+
+    assert(filesystem.indexedFileCount() == 2);
+    assert(filesystem.usedBlockCount() == 1);
+    assert(filesystem.freeBlockCount() == 15);
+
+    // Test deleting a file that does not exist
+    assert(!filesystem.deleteFile("/Root/Documents/missing.txt"));
+
+    // Test recursive directory deletion
+    Directory *archive =
+        filesystem.createDirectory("/Root", "Archive");
+
+    assert(archive != nullptr);
+
+    Directory *backup =
+        filesystem.createDirectory("/Root/Archive", "Backup");
+
+    assert(backup != nullptr);
+
+    FileNode *archiveFile = filesystem.createFile(
+        "/Root/Archive",
+        "data",
+        ".txt",
+        "Archive information.");
+
+    assert(archiveFile != nullptr);
+
+    FileNode *backupFile = filesystem.createFile(
+        "/Root/Archive/Backup",
+        "saved",
+        ".txt",
+        "Backup information.");
+
+    assert(backupFile != nullptr);
+
+    assert(filesystem.indexedFileCount() == 4);
+    assert(filesystem.usedBlockCount() == 3);
+
+    // Delete Archive and everything inside it
+    assert(filesystem.deleteDirectory("/Root/Archive"));
+
+    assert(filesystem.findDirectory("/Root/Archive") == nullptr);
+    assert(filesystem.findDirectory("/Root/Archive/Backup") == nullptr);
+
+    assert(filesystem.findFile("/Root/Archive/data.txt") == nullptr);
+    assert(filesystem.findFile("/Root/Archive/Backup/saved.txt") == nullptr);
+
+    assert(filesystem.indexedFileCount() == 2);
+    assert(filesystem.usedBlockCount() == 1);
+    assert(filesystem.freeBlockCount() == 15);
+
+    // Test invalid directory deletion
+    assert(!filesystem.deleteDirectory("/Root/Missing"));
+
+    // Root directory must not be deleted
+    assert(!filesystem.deleteDirectory("/Root"));
+
+    assert(filesystem.rootDirectory() == root);
+
 
     // Test block access
     Block &block = filesystem.blockAt(3);
@@ -50,66 +312,22 @@ int main()
 
     assert(filesystem.blockAt(3).isUsed);
     assert(filesystem.blockAt(3).data == "IntelliFS block");
-
-    assert(filesystem.usedBlockCount() == 1);
-    assert(filesystem.freeBlockCount() == 15);
+   assert(filesystem.usedBlockCount() == 2);
+assert(filesystem.freeBlockCount() == 14);
 
     // Test const access
-    const FileSystem &constFilesystem = filesystem;
-
     const Directory *constRoot = constFilesystem.rootDirectory();
     const Block &constBlock = constFilesystem.blockAt(3);
 
     assert(constRoot->name == "Root");
     assert(constBlock.data == "IntelliFS block");
 
-    // Test Hash Map integration through FileIndex
-    assert(filesystem.indexFile("/Root/Documents/report.txt", &documentFile));
-
-    assert(filesystem.indexFile("/Root/Work/report.txt", &workFile));
-
-    assert(filesystem.indexedFileCount() == 2);
-
-    // Test file lookup
-    assert(filesystem.findFile("/Root/Documents/report.txt") == &documentFile);
-
-    assert(filesystem.findFile("/Root/Work/report.txt") == &workFile);
-
-    assert(filesystem.findFile("/Root/Missing/file.txt") == nullptr);
-
-    // Test duplicate path protection
-    FileNode replacementFile;
-
-    assert(!filesystem.indexFile("/Root/Documents/report.txt", &replacementFile));
-
-    assert(filesystem.indexedFileCount() == 2);
-
-    assert(filesystem.findFile("/Root/Documents/report.txt") == &documentFile);
-
-    // Test const file lookup
-    const FileNode *constFile = constFilesystem.findFile("/Root/Documents/report.txt");
-
-    assert(constFile == &documentFile);
-    assert(constFile->content == "Document report");
-
-    // Test removing an index entry
-    assert(filesystem.removeFileIndex("/Root/Documents/report.txt"));
-
-    assert(filesystem.findFile("/Root/Documents/report.txt") == nullptr);
-
-    assert(filesystem.findFile("/Root/Work/report.txt") == &workFile);
-
-    assert(filesystem.indexedFileCount() == 1);
-
-    // FileNode must still exist after removing its index
-    assert(documentFile.name == "report.txt");
-
-    // Test invalid path
+    // Test invalid file paths
     bool invalidPathThrew = false;
 
     try
     {
-        filesystem.indexFile("", &documentFile);
+        filesystem.indexFile("", &externalDocumentFile);
     }
     catch (const std::invalid_argument &)
     {
@@ -118,7 +336,7 @@ int main()
 
     assert(invalidPathThrew);
 
-    // Test null FileNode
+    // Test null file pointer
     bool nullFileThrew = false;
 
     try
@@ -132,7 +350,7 @@ int main()
 
     assert(nullFileThrew);
 
-    // Test invalid disk block
+    // Test invalid block access
     bool invalidBlockThrew = false;
 
     try
@@ -160,7 +378,79 @@ int main()
 
     assert(invalidCapacityThrew);
 
-    std::cout << "All FileSystem integration tests passed.\n";
+    // Test disk-full handling and block reuse
+    FileSystem edgeFilesystem(2);
+
+    edgeFilesystem.createDirectory("/Root", "Storage");
+
+    // A 128-character file needs exactly two 64-byte blocks
+    std::string largeContent(128, 'A');
+
+    FileNode *largeFile = edgeFilesystem.createFile(
+        "/Root/Storage",
+        "large",
+        ".txt",
+        largeContent
+    );
+
+    assert(largeFile != nullptr);
+    assert(largeFile->blockCount == 2);
+    assert(edgeFilesystem.usedBlockCount() == 2);
+    assert(edgeFilesystem.freeBlockCount() == 0);
+
+    // Disk is full, so another non-empty file must fail
+    assert(
+        edgeFilesystem.createFile(
+            "/Root/Storage",
+            "extra",
+            ".txt",
+            "Another file"
+        ) == nullptr
+    );
+
+    assert(edgeFilesystem.usedBlockCount() == 2);
+
+    // Delete the large file and release its blocks
+    assert(
+        edgeFilesystem.deleteFile(
+            "/Root/Storage/large.txt"
+        )
+    );
+
+    assert(edgeFilesystem.usedBlockCount() == 0);
+    assert(edgeFilesystem.freeBlockCount() == 2);
+
+    // Released blocks should be reusable
+    FileNode *replacement = edgeFilesystem.createFile(
+        "/Root/Storage",
+        "replacement",
+        ".txt",
+        "Reusable space"
+    );
+
+    assert(replacement != nullptr);
+    assert(replacement->blockCount == 1);
+    assert(edgeFilesystem.usedBlockCount() == 1);
+
+    // Empty files should not consume disk blocks
+    FileNode *emptyFile = edgeFilesystem.createFile(
+        "/Root/Storage",
+        "empty",
+        ".txt",
+        ""
+    );
+
+    assert(emptyFile != nullptr);
+    assert(emptyFile->size == 0);
+    assert(emptyFile->blockCount == 0);
+    assert(emptyFile->firstBlock == nullptr);
+    assert(edgeFilesystem.usedBlockCount() == 1);
+
+    assert(edgeFilesystem.indexedFileCount() == 2);
+
+
+    std::cout << "All FileSystem integration tests passed."
+              << std::endl;
 
     return 0;
 }
