@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <iostream>
@@ -11,7 +10,6 @@
 class Graph
 {
 private:
-
     // Each vertex has a list of connected vertices
     Array<LinkedList<int>> adjacencyList;
 
@@ -25,7 +23,6 @@ private:
     }
 
 public:
-
     // Constructor
     Graph(bool isDirected = true)
     {
@@ -34,9 +31,9 @@ public:
     }
 
     // Prevent shallow copying
-    Graph(const Graph&) = delete;
+    Graph(const Graph &) = delete;
 
-    Graph& operator=(const Graph&) = delete;
+    Graph &operator=(const Graph &) = delete;
 
     // Add a new vertex
     int addVertex()
@@ -51,8 +48,7 @@ public:
     // Add an edge between two vertices
     bool addEdge(int source, int destination)
     {
-        if (!isValidVertex(source) ||
-            !isValidVertex(destination))
+        if (!isValidVertex(source) || !isValidVertex(destination))
         {
             return false;
         }
@@ -77,14 +73,12 @@ public:
     // Check whether an edge exists
     bool hasEdge(int source, int destination) const
     {
-        if (!isValidVertex(source) ||
-            !isValidVertex(destination))
+        if (!isValidVertex(source) || !isValidVertex(destination))
         {
             return false;
         }
 
-        const LinkedList<int>& neighbours =
-            adjacencyList.get(source);
+        const LinkedList<int> &neighbours = adjacencyList.get(source);
 
         for (int i = 0; i < neighbours.size(); i++)
         {
@@ -100,16 +94,14 @@ public:
     // Remove an edge
     bool removeEdge(int source, int destination)
     {
-        if (!isValidVertex(source) ||
-            !isValidVertex(destination))
+        if (!isValidVertex(source) || !isValidVertex(destination))
         {
             return false;
         }
 
         bool removed = false;
 
-        LinkedList<int>& neighbours =
-            adjacencyList.get(source);
+        LinkedList<int> &neighbours = adjacencyList.get(source);
 
         for (int i = 0; i < neighbours.size(); i++)
         {
@@ -129,8 +121,7 @@ public:
         // Remove reverse connection in undirected graph
         if (!directed && source != destination)
         {
-            LinkedList<int>& reverse =
-                adjacencyList.get(destination);
+            LinkedList<int> &reverse = adjacencyList.get(destination);
 
             for (int i = 0; i < reverse.size(); i++)
             {
@@ -169,8 +160,7 @@ public:
         {
             std::cout << i << " -> ";
 
-            const LinkedList<int>& neighbours =
-                adjacencyList.get(i);
+            const LinkedList<int> &neighbours = adjacencyList.get(i);
 
             for (int j = 0; j < neighbours.size(); j++)
             {
@@ -186,8 +176,7 @@ public:
     {
         if (!isValidVertex(startVertex))
         {
-            std::cout << "Invalid starting vertex"
-                      << std::endl;
+            std::cout << "Invalid starting vertex" << std::endl;
             return;
         }
 
@@ -213,8 +202,7 @@ public:
 
             std::cout << current << " ";
 
-            const LinkedList<int>& neighbours =
-                adjacencyList.get(current);
+            const LinkedList<int> &neighbours = adjacencyList.get(current);
 
             for (int i = 0; i < neighbours.size(); i++)
             {

@@ -1,76 +1,63 @@
-
+#include <cassert>
 #include <iostream>
+#include <stdexcept>
+
 #include "../src/core/queue.h"
 
 int main()
 {
-    Queue<int> q;
+    Queue<int> numbers;
 
-    std::cout << "Testing Queue..." << std::endl;
+    assert(numbers.isEmpty());
+    assert(numbers.size() == 0);
 
-    // Test empty Queue
-    if (!q.isEmpty())
+    bool frontThrew = false;
+    try
     {
-        std::cout << "Empty test failed!" << std::endl;
-        return 1;
+        numbers.front();
     }
-
-    // Test enqueue
-    q.enqueue(10);
-    q.enqueue(20);
-    q.enqueue(30);
-
-    if (q.size() != 3)
+    catch (const std::out_of_range &)
     {
-        std::cout << "Enqueue test failed!" << std::endl;
-        return 1;
+        frontThrew = true;
     }
+    assert(frontThrew);
 
-    // Test front and rear
-    if (q.front() != 10 || q.rear() != 30)
+    bool rearThrew = false;
+    try
     {
-        std::cout << "Front/Rear test failed!" << std::endl;
-        return 1;
+        numbers.rear();
     }
-
-    // Test dequeue
-    q.dequeue();
-
-    if (q.front() != 20 || q.size() != 2)
+    catch (const std::out_of_range &)
     {
-        std::cout << "Dequeue test failed!" << std::endl;
-        return 1;
+        rearThrew = true;
     }
+    assert(rearThrew);
 
-    // Test complete removal
-    q.dequeue();
-    q.dequeue();
+    numbers.enqueue(10);
+    numbers.enqueue(20);
+    numbers.enqueue(30);
 
-    if (!q.isEmpty())
-    {
-        std::cout << "Empty after dequeue test failed!" << std::endl;
-        return 1;
-    }
+    assert(numbers.size() == 3);
+    assert(numbers.front() == 10);
+    assert(numbers.rear() == 30);
 
-    // Test dequeue on empty Queue
-    if (q.dequeue())
-    {
-        std::cout << "Empty dequeue test failed!" << std::endl;
-        return 1;
-    }
+    assert(numbers.dequeue());
+    assert(numbers.front() == 20);
+    assert(numbers.size() == 2);
 
-    // Test clear
-    q.enqueue(40);
-    q.enqueue(50);
-    q.clear();
+    assert(numbers.dequeue());
+    assert(numbers.dequeue());
+    assert(numbers.isEmpty());
+    assert(!numbers.dequeue());
 
-    if (!q.isEmpty() || q.size() != 0)
-    {
-        std::cout << "Clear test failed!" << std::endl;
-        return 1;
-    }
+    numbers.enqueue(40);
+    numbers.enqueue(50);
+    numbers.clear();
 
-    std::cout << "All Queue tests passed!" << std::endl;
+    assert(numbers.isEmpty());
+    assert(numbers.size() == 0);
+
+    std::cout << "All Queue tests passed successfully.\n";
 
     return 0;
 }
