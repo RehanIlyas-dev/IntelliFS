@@ -1,81 +1,53 @@
+#include <cassert>
 #include <iostream>
+
 #include "../src/core/graph.h"
 
 int main()
 {
-    Graph graph(true); // Directed graph
+    Graph directed(true);
 
-    std::cout << "Testing Graph..." << std::endl;
+    assert(directed.getVertexCount() == 0);
 
-    // Add vertices
     for (int i = 0; i < 4; i++)
     {
-        graph.addVertex();
+        assert(directed.addVertex() == i);
     }
 
-    if (graph.getVertexCount() != 4)
-    {
-        std::cout << "Vertex test failed!" << std::endl;
-        return 1;
-    }
+    assert(directed.getVertexCount() == 4);
 
-    // Add edges
-    graph.addEdge(0, 1);
-    graph.addEdge(0, 2);
-    graph.addEdge(1, 3);
-    graph.addEdge(2, 3);
+    assert(directed.addEdge(0, 1));
+    assert(directed.addEdge(0, 2));
+    assert(directed.addEdge(1, 3));
+    assert(directed.addEdge(2, 3));
 
-    // Test edge searching
-    if (!graph.hasEdge(0, 1))
-    {
-        std::cout << "Edge search test failed!" << std::endl;
-        return 1;
-    }
+    assert(directed.hasEdge(0, 1));
+    assert(!directed.hasEdge(1, 0));
 
-    // Test duplicate edge prevention
-    if (graph.addEdge(0, 1))
-    {
-        std::cout << "Duplicate edge test failed!" << std::endl;
-        return 1;
-    }
+    assert(!directed.addEdge(0, 1));
+    assert(!directed.addEdge(0, 10));
+    assert(!directed.addEdge(10, 0));
 
-    // Test invalid vertices
-    if (graph.addEdge(0, 10))
-    {
-        std::cout << "Invalid vertex test failed!" << std::endl;
-        return 1;
-    }
+    assert(directed.getDegree(0) == 2);
+    assert(directed.getDegree(10) == -1);
 
-    // Test degree
-    if (graph.getDegree(0) != 2)
-    {
-        std::cout << "Degree test failed!" << std::endl;
-        return 1;
-    }
+    assert(directed.removeEdge(0, 1));
+    assert(!directed.hasEdge(0, 1));
+    assert(!directed.removeEdge(0, 1));
 
-    // Display graph
-    graph.display();
+    Graph undirected(false);
+    undirected.addVertex();
+    undirected.addVertex();
 
-    // Test BFS
-    graph.BFS(0);
+    assert(undirected.addEdge(0, 1));
+    assert(undirected.hasEdge(0, 1));
+    assert(undirected.hasEdge(1, 0));
 
-    // Test edge removal
-    if (!graph.removeEdge(0, 1))
-    {
-        std::cout << "Edge removal test failed!" << std::endl;
-        return 1;
-    }
+    assert(undirected.removeEdge(0, 1));
+    assert(!undirected.hasEdge(0, 1));
+    assert(!undirected.hasEdge(1, 0));
 
-    if (graph.hasEdge(0, 1))
-    {
-        std::cout << "Edge removal verification failed!" << std::endl;
-        return 1;
-    }
-
-    // Test invalid starting vertex
-    graph.BFS(10);
-
-    std::cout << "All Graph tests passed!" << std::endl;
+    std::cout << "All Graph tests passed successfully.\n";
 
     return 0;
 }
