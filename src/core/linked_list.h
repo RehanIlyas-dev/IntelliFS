@@ -107,6 +107,23 @@ public:
         return current->data;
     }
 
+    const T& get(int index) const
+{
+    if (index < 0 || index >= count)
+    {
+        throw std::out_of_range("Invalid index");
+    }
+
+    const Node* current = head;
+
+    for (int i = 0; i < index; i++)
+    {
+        current = current->next;
+    }
+
+    return current->data;
+}
+
     // Remove element by index
     bool remove(int index)
     {
