@@ -107,22 +107,22 @@ public:
         return current->data;
     }
 
-    const T& get(int index) const
-{
-    if (index < 0 || index >= count)
+    const T &get(int index) const
     {
-        throw std::out_of_range("Invalid index");
+        if (index < 0 || index >= count)
+        {
+            throw std::out_of_range("Invalid index");
+        }
+
+        const Node *current = head;
+
+        for (int i = 0; i < index; i++)
+        {
+            current = current->next;
+        }
+
+        return current->data;
     }
-
-    const Node* current = head;
-
-    for (int i = 0; i < index; i++)
-    {
-        current = current->next;
-    }
-
-    return current->data;
-}
 
     // Remove element by index
     bool remove(int index)
@@ -289,5 +289,57 @@ public:
             function(current->data);
             current = current->next;
         }
+    }
+
+    bool transferTo(LinkedList<T> &destination, int index)
+    {
+        if (this == &destination || index < 0 || index >= count)
+        {
+            return false;
+        }
+
+        Node *current = head;
+        Node *previous = nullptr;
+
+        for (int i = 0; i < index; i++)
+        {
+            previous = current;
+            current = current->next;
+        }
+
+        // Detach the existing node from this list
+        if (previous == nullptr)
+        {
+            head = current->next;
+        }
+        else
+        {
+            previous->next = current->next;
+        }
+
+        if (current == tail)
+        {
+            tail = previous;
+        }
+
+        count--;
+
+        // Attach that same node to the destination list
+        current->next = nullptr;
+
+        if (destination.head == nullptr)
+        {
+            destination.head = current;
+            destination.tail = current;
+        }
+        else
+        {
+            destination.tail->next = current;
+            destination.tail = current;
+        }
+
+        destination.count++;
+
+        return true;
     }
 };

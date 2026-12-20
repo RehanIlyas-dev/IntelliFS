@@ -480,8 +480,242 @@ int main()
     assert(pathFilesystem.indexedFileCount() == 0);
     assert(pathFilesystem.usedBlockCount() == 0);
 
-    std::cout << "All FileSystem integration tests passed."
-              << std::endl;
+    // Test successful file rename
+    assert(
+        filesystem.renameFile(
+            "/Root/Work/notes.txt",
+            "meeting",
+            ".md"));
+
+    assert(createdWorkFile->name == "meeting");
+    assert(createdWorkFile->extension == ".md");
+
+    assert(
+        filesystem.findFile(
+            "/Root/Work/notes.txt") == nullptr);
+
+    assert(
+        filesystem.findFile(
+            "/Root/Work/meeting.md") == createdWorkFile);
+
+    // Renaming must preserve file content and disk allocation
+    assert(createdWorkFile->content == "Work related notes.");
+    assert(createdWorkFile->blockCount == 1);
+    assert(filesystem.usedBlockCount() == 2);
+
+    // Renaming to the same name should succeed as a no-op
+    assert(
+        filesystem.renameFile(
+            "/Root/Work/meeting.md",
+            "meeting",
+            ".md"));
+
+    // Invalid rename requests
+    assert(
+        !filesystem.renameFile(
+            "/Root/Work/meeting.md",
+            "",
+            ".txt"));
+
+    assert(
+        !filesystem.renameFile(
+            "/Root/Work/meeting.md",
+            "bad/name",
+            ".txt"));
+
+    assert(
+        !filesystem.renameFile(
+            "/Root/Missing/meeting.md",
+            "new",
+            ".txt"));
+
+    // Test destination collision
+    FileNode collisionFile;
+
+    assert(
+        filesystem.indexFile(
+            "/Root/Work/conflict.txt",
+            &collisionFile));
+
+    assert(
+        !filesystem.renameFile(
+            "/Root/Work/meeting.md",
+            "conflict",
+            ".txt"));
+
+    assert(
+        filesystem.findFile(
+            "/Root/Work/meeting.md") == createdWorkFile);
+
+    assert(filesystem.removeFileIndex("/Root/Work/conflict.txt"));
+
+    // Test recursive directory rename
+    FileSystem renameFilesystem(16);
+
+    Directory *projects =
+        renameFilesystem.createDirectory("/Root", "Projects");
+
+    assert(projects != nullptr);
+
+    Directory *source =
+        renameFilesystem.createDirectory("/Root/Projects", "Source");
+
+    assert(source != nullptr);
+
+    FileNode *readme = renameFilesystem.createFile(
+        "/Root/Projects",
+        "README",
+        ".txt",
+        "Project documentation.");
+
+    assert(readme != nullptr);
+
+    FileNode *mainFile = renameFilesystem.createFile(
+        "/Root/Projects/Source",
+        "main",
+        ".cpp",
+        "int main() { return 0; }");
+
+    assert(mainFile != nullptr);
+
+    // Prepare an index collision in the destination subtree
+    FileNode externalCollision;
+    externalCollision.name = "main";
+    externalCollision.extension = ".cpp";
+
+    assert(
+        renameFilesystem.indexFile(
+            "/Root/Archive/Source/main.cpp",
+            &externalCollision));
+
+    // Renaming must fail without changing the original directory
+    assert(
+        !renameFilesystem.renameDirectory(
+            "/Root/Projects",
+            "Archive"));
+
+    assert(
+        renameFilesystem.findDirectory("/Root/Projects") == projects);
+
+    assert(
+        renameFilesystem.findFile(
+            "/Root/Projects/README.txt") == readme);
+
+    assert(
+        renameFilesystem.findFile(
+            "/Root/Projects/Source/main.cpp") == mainFile);
+
+    assert(
+        renameFilesystem.findFile(
+            "/Root/Archive/README.txt") == nullptr);
+
+    // Remove the artificial collision and retry
+    assert(
+        renameFilesystem.removeFileIndex(
+            "/Root/Archive/Source/main.cpp"));
+
+    assert(
+        renameFilesystem.renameDirectory(
+            "/Root/Projects",
+            "Archive"));
+
+    // Verify the renamed directory and descendants
+    assert(
+        renameFilesystem.findDirectory("/Root/Projects") == nullptr);
+
+    assert(
+        renameFilesystem.findDirectory("/Root/Archive") == projects);
+
+    assert(
+        renameFilesystem.findDirectory(
+            "/Root/Archive/Source") == source);
+
+    // Verify all file index entries were updated
+    assert(
+        renameFilesystem.findFile(
+            "/Root/Projects/README.txt") == nullptr);
+
+    assert(
+        renameFilesystem.findFile(
+            "/Root/Projects/Source/main.cpp") == nullptr);
+
+    assert(
+        renameFilesystem.findFile(
+            "/Root/Archive/README.txt") == readme);
+
+    assert(
+        renameFilesystem.findFile(
+            "/Root/Archive/Source/main.cpp") == mainFile);
+
+    // Verify that file contents and block allocation are unchanged
+    assert(readme->content == "Project documentation.");
+    assert(mainFile->content == "int main() { return 0; }");
+
+    assert(renameFilesystem.usedBlockCount() == 2);
+    assert(renameFilesystem.indexedFileCount() == 2);
+
+    // Test invalid directory rename requests
+    assert(
+        !renameFilesystem.renameDirectory(
+            "/Root",
+            "NewRoot"));
+
+    assert(
+        !renameFilesystem.renameDirectory(
+            "/Root/Archive",
+            ""));
+
+    assert(
+        !renameFilesystem.renameDirectory(
+            "/Root/Archive",
+            "Bad/Name"));
+
+    assert(
+        !renameFilesystem.renameDirectory(
+            "/Root/Archive",
+            ".."));
+
+    assert(
+        !renameFilesystem.renameDirectory(
+            "/Root/Missing",
+            "NewName"));
+
+    // Test sibling collision
+    assert(
+        renameFilesystem.createDirectory(
+            "/Root",
+            "Occupied") != nullptr);
+
+    assert(
+        !renameFilesystem.renameDirectory(
+            "/Root/Archive",
+            "Occupied"));
+
+    // Test renaming an empty directory subtree
+    Directory *empty =
+        renameFilesystem.createDirectory("/Root", "Empty");
+
+    assert(empty != nullptr);
+
+    Directory *emptyChild =
+        renameFilesystem.createDirectory("/Root/Empty", "Child");
+
+    assert(emptyChild != nullptr);
+
+    assert(
+        renameFilesystem.renameDirectory(
+            "/Root/Empty",
+            "EmptyRenamed"));
+
+    assert(
+        renameFilesystem.findDirectory(
+            "/Root/EmptyRenamed") == empty);
+
+    assert(
+        renameFilesystem.findDirectory(
+            "/Root/EmptyRenamed/Child") == emptyChild);
+
+    std::cout << "All FileSystem integration tests passed." << std::endl;
 
     return 0;
 }

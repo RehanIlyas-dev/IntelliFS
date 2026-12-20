@@ -22,8 +22,7 @@ public:
 
     bool deleteFile(const std::string &filePath);
     bool deleteDirectory(const std::string &directoryPath);
-    const LinkedList<FileNode> *listFiles(
-        const std::string &directoryPath) const;
+    const LinkedList<FileNode> *listFiles(const std::string &directoryPath) const;
     explicit FileSystem(int diskCapacity);
     ~FileSystem();
 
@@ -47,6 +46,12 @@ public:
     bool indexFile(const std::string &path, FileNode *file);
     FileNode *findFile(const std::string &path);
     const FileNode *findFile(const std::string &path) const;
+    bool renameFile(const std::string &filePath, const std::string &newName, const std::string &newExtension);
+    bool renameDirectory(const std::string &directoryPath, const std::string &newName);
+    FileNode *copyFile(const std::string &sourceFilePath, const std::string &destinationDirectoryPath, const std::string &newName = "");
+    Directory *copyDirectory(const std::string &sourceDirectoryPath, const std::string &destinationParentPath, const std::string &newName);
+    bool moveFile(const std::string &sourceFilePath, const std::string &destinationDirectoryPath);
+    bool moveDirectory(const std::string &sourceDirectoryPath, const std::string &destinationParentPath);
     bool removeFileIndex(const std::string &path);
 
     int indexedFileCount() const;

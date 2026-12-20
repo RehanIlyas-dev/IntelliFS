@@ -12,9 +12,15 @@ set(CMAKE_AUTORCC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Widgets)
 
-add_executable(IntelliFS src/main.cpp src/filesystem/file_system.cpp)
+add_library(intellifs_filesystem STATIC
+  src/filesystem/file_system.cpp
+  src/filesystem/file_system_file.cpp
+  src/filesystem/file_system_directory.cpp
+)
 
-target_link_libraries(IntelliFS PRIVATE Qt6::Widgets)
+add_executable(IntelliFS src/main.cpp)
+
+target_link_libraries(IntelliFS PRIVATE Qt6::Widgets intellifs_filesystem)
 
 enable_testing()
 
@@ -26,11 +32,18 @@ add_executable(test_stack tests/test_stack.cpp)
 add_executable(test_hash_map tests/test_hash_map.cpp)
 add_executable(test_block_manager tests/test_block_manager.cpp)
 add_executable(test_file_index tests/test_file_index.cpp)
-add_executable(test_file_system src/filesystem/file_system.cpp tests/test_file_system.cpp)
+add_executable(test_file_system tests/test_file_system.cpp)
 add_executable(test_queue tests/test_queue.cpp)
 add_executable(test_graph tests/test_graph.cpp)
 add_executable(test_path_resolver tests/test_path_resolver.cpp)
+add_executable(test_copy_file tests/test_copy_file.cpp)
+add_executable(test_copy_directory tests/test_copy_directory.cpp)
+add_executable(test_move_operations tests/test_move_operations.cpp)
 
+target_link_libraries(test_file_system PRIVATE intellifs_filesystem)
+target_link_libraries(test_copy_file PRIVATE intellifs_filesystem)
+target_link_libraries(test_copy_directory PRIVATE intellifs_filesystem)
+target_link_libraries(test_move_operations PRIVATE intellifs_filesystem)
 
 add_test(NAME array COMMAND test_array)
 add_test(NAME linked_list COMMAND test_linked_list)
@@ -44,3 +57,6 @@ add_test(NAME file_system COMMAND test_file_system)
 add_test(NAME queue COMMAND test_queue)
 add_test(NAME graph COMMAND test_graph)
 add_test(NAME path_resolver COMMAND test_path_resolver)
+add_test(NAME copy_file COMMAND test_copy_file)
+add_test(NAME copy_directory COMMAND test_copy_directory)
+add_test(NAME move_operations COMMAND test_move_operations)
