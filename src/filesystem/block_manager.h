@@ -4,6 +4,7 @@
 #include "block.h"
 
 #include <stdexcept>
+#include <string>
 
 class BlockManager
 {
@@ -12,7 +13,11 @@ private:
     int totalBlocks;
 
 public:
-    explicit BlockManager(int blockCount) : blocks(blockCount > 0 ? blockCount : 1), totalBlocks(blockCount)
+    static const int BLOCK_SIZE = 64;
+
+    explicit BlockManager(int blockCount)
+        : blocks(blockCount > 0 ? blockCount : 1),
+          totalBlocks(blockCount)
     {
         if (blockCount <= 0)
         {
@@ -23,7 +28,6 @@ public:
         {
             Block block;
             block.blockId = i;
-
             blocks.insert(block);
         }
     }
@@ -46,6 +50,100 @@ public:
         }
 
         return blocks.get(blockId);
+    }
+
+    // Find consecutive free blocks for a file
+    bool allocateBlocks(
+        const std::string &content,
+        Block *&firstBlock,
+        int &blockCount)
+    {
+        firstBlock = nullptr;
+        blockCount = 0;
+
+        if (content.empty())
+        {
+            return true;
+        }
+
+        int requiredBlocks =
+            (static_cast<int>(content.length()) + BLOCK_SIZE - 1)
+            / BLOCK_SIZE;
+
+        if (requiredBlocks > freeBlockCount())
+        {
+            return false;
+        }
+
+        int start = -1;
+        int freeCount = 0;
+
+        for (int i = 0; i < totalBlocks; i++)
+        {
+            if (!blocks.get(i).isUsed)
+            {
+                if (freeCount == 0)
+                {
+                    start = i;
+                }
+
+                freeCount++;
+
+                if (freeCount == requiredBlocks)
+                {
+                    break;
+                }
+            }
+            else
+            {
+                start = -1;
+                freeCount = 0;
+            }
+        }
+
+        if (freeCount < requiredBlocks)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < requiredBlocks; i++)
+        {
+            Block &block = blocks.get(start + i);
+
+            block.isUsed = true;
+
+            int contentStart = i * BLOCK_SIZE;
+            block.data = content.substr(contentStart, BLOCK_SIZE);
+        }
+
+        firstBlock = &blocks.get(start);
+        blockCount = requiredBlocks;
+
+        return true;
+    }
+
+    // Release all blocks used by a file
+    void releaseBlocks(Block *firstBlock, int blockCount)
+    {
+        if (firstBlock == nullptr || blockCount <= 0)
+        {
+            return;
+        }
+
+        int start = firstBlock->blockId;
+
+        if (start < 0 || start + blockCount > totalBlocks)
+        {
+            return;
+        }
+
+        for (int i = 0; i < blockCount; i++)
+        {
+            Block &block = blocks.get(start + i);
+
+            block.isUsed = false;
+            block.data.clear();
+        }
     }
 
     int capacity() const
