@@ -67,8 +67,7 @@ public:
         }
 
         int requiredBlocks =
-            (static_cast<int>(content.length()) + BLOCK_SIZE - 1)
-            / BLOCK_SIZE;
+            (static_cast<int>(content.length()) + BLOCK_SIZE - 1) / BLOCK_SIZE;
 
         if (requiredBlocks > freeBlockCount())
         {
@@ -130,13 +129,35 @@ public:
             return;
         }
 
-        int start = firstBlock->blockId;
+        int start = -1;
 
-        if (start < 0 || start + blockCount > totalBlocks)
+        // Verify that the pointer belongs to this BlockManager
+        for (int i = 0; i < totalBlocks; i++)
+        {
+            if (&blocks.get(i) == firstBlock)
+            {
+                start = i;
+                break;
+            }
+        }
+
+        if (start == -1 || blockCount > totalBlocks - start)
         {
             return;
         }
 
+        // Validate the entire range before releasing anything
+        for (int i = 0; i < blockCount; i++)
+        {
+            const Block &block = blocks.get(start + i);
+
+            if (block.blockId != start + i || !block.isUsed)
+            {
+                return;
+            }
+        }
+
+        // Release the validated blocks
         for (int i = 0; i < blockCount; i++)
         {
             Block &block = blocks.get(start + i);

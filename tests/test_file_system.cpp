@@ -1,4 +1,3 @@
-
 #include <cassert>
 #include <iostream>
 #include <stdexcept>
@@ -187,13 +186,11 @@ int main()
     // Test searching externally indexed files
     assert(
         filesystem.findFile(
-            "/Root/Documents/external_report.txt")
-        == &externalDocumentFile);
+            "/Root/Documents/external_report.txt") == &externalDocumentFile);
 
     assert(
         filesystem.findFile(
-            "/Root/Work/external_report.txt")
-        == &externalWorkFile);
+            "/Root/Work/external_report.txt") == &externalWorkFile);
 
     assert(
         filesystem.findFile(
@@ -230,12 +227,10 @@ int main()
 
     assert(
         filesystem.findFile(
-            "/Root/Work/external_report.txt")
-        == &externalWorkFile);
+            "/Root/Work/external_report.txt") == &externalWorkFile);
 
     assert(filesystem.indexedFileCount() == 3);
     assert(externalDocumentFile.name == "external_report");
-
 
     // Test actual file deletion
     assert(filesystem.deleteFile("/Root/Documents/report.txt"));
@@ -303,7 +298,6 @@ int main()
 
     assert(filesystem.rootDirectory() == root);
 
-
     // Test block access
     Block &block = filesystem.blockAt(3);
 
@@ -312,8 +306,8 @@ int main()
 
     assert(filesystem.blockAt(3).isUsed);
     assert(filesystem.blockAt(3).data == "IntelliFS block");
-   assert(filesystem.usedBlockCount() == 2);
-assert(filesystem.freeBlockCount() == 14);
+    assert(filesystem.usedBlockCount() == 2);
+    assert(filesystem.freeBlockCount() == 14);
 
     // Test const access
     const Directory *constRoot = constFilesystem.rootDirectory();
@@ -390,8 +384,7 @@ assert(filesystem.freeBlockCount() == 14);
         "/Root/Storage",
         "large",
         ".txt",
-        largeContent
-    );
+        largeContent);
 
     assert(largeFile != nullptr);
     assert(largeFile->blockCount == 2);
@@ -404,18 +397,14 @@ assert(filesystem.freeBlockCount() == 14);
             "/Root/Storage",
             "extra",
             ".txt",
-            "Another file"
-        ) == nullptr
-    );
+            "Another file") == nullptr);
 
     assert(edgeFilesystem.usedBlockCount() == 2);
 
     // Delete the large file and release its blocks
     assert(
         edgeFilesystem.deleteFile(
-            "/Root/Storage/large.txt"
-        )
-    );
+            "/Root/Storage/large.txt"));
 
     assert(edgeFilesystem.usedBlockCount() == 0);
     assert(edgeFilesystem.freeBlockCount() == 2);
@@ -425,8 +414,7 @@ assert(filesystem.freeBlockCount() == 14);
         "/Root/Storage",
         "replacement",
         ".txt",
-        "Reusable space"
-    );
+        "Reusable space");
 
     assert(replacement != nullptr);
     assert(replacement->blockCount == 1);
@@ -437,8 +425,7 @@ assert(filesystem.freeBlockCount() == 14);
         "/Root/Storage",
         "empty",
         ".txt",
-        ""
-    );
+        "");
 
     assert(emptyFile != nullptr);
     assert(emptyFile->size == 0);
@@ -448,6 +435,50 @@ assert(filesystem.freeBlockCount() == 14);
 
     assert(edgeFilesystem.indexedFileCount() == 2);
 
+    // Test canonical path handling
+    FileSystem pathFilesystem(4);
+
+    assert(
+        pathFilesystem.createDirectory("/Root", "Alias") != nullptr);
+
+    // Create using a non-canonical directory path
+    FileNode *aliasFile = pathFilesystem.createFile(
+        "Root//Alias/",
+        "alias",
+        ".txt",
+        "Path normalization test");
+
+    assert(aliasFile != nullptr);
+
+    // Search using the canonical path
+    assert(
+        pathFilesystem.findFile("/Root/Alias/alias.txt") == aliasFile);
+
+    // Delete using a different path representation
+    assert(pathFilesystem.deleteFile("Root/Alias/alias.txt"));
+
+    assert(
+        pathFilesystem.findFile("/Root/Alias/alias.txt") == nullptr);
+
+    assert(pathFilesystem.usedBlockCount() == 0);
+
+    // Create another file through a non-canonical path
+    FileNode *nestedAliasFile = pathFilesystem.createFile(
+        "Root/Alias/",
+        "nested",
+        ".txt",
+        "Recursive cleanup test");
+
+    assert(nestedAliasFile != nullptr);
+
+    // Recursive deletion must also remove its index entry
+    assert(pathFilesystem.deleteDirectory("/Root/Alias"));
+
+    assert(
+        pathFilesystem.findFile("/Root/Alias/nested.txt") == nullptr);
+
+    assert(pathFilesystem.indexedFileCount() == 0);
+    assert(pathFilesystem.usedBlockCount() == 0);
 
     std::cout << "All FileSystem integration tests passed."
               << std::endl;

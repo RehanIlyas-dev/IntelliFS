@@ -1,4 +1,3 @@
-
 #include "file_system.h"
 #include "../core/linked_list.h"
 #include "../core/nary_tree.h"
@@ -19,8 +18,7 @@ public:
     NaryTree directoryTree;
     FileIndex fileIndex;
 
-    explicit Impl(int diskCapacity)
-        : blockManager(diskCapacity)
+    explicit Impl(int diskCapacity) : blockManager(diskCapacity)
     {
     }
 
@@ -37,8 +35,7 @@ public:
             return "/" + directory->name;
         }
 
-        return getDirectoryPath(directory->parent)
-               + "/" + directory->name;
+        return getDirectoryPath(directory->parent) + "/" + directory->name;
     }
 
     // Clean files in a directory and all its subdirectories
@@ -61,30 +58,23 @@ public:
         // Clean files stored in this directory
         if (directory->files != nullptr)
         {
-            std::string directoryPath =
-                getDirectoryPath(directory);
+            std::string directoryPath = getDirectoryPath(directory);
 
             for (int i = 0; i < directory->files->size(); i++)
             {
                 FileNode &file = directory->files->get(i);
 
-                std::string filePath =
-                    directoryPath + "/" +
-                    file.name + file.extension;
+                std::string filePath = directoryPath + "/" + file.name + file.extension;
 
                 fileIndex.remove(filePath);
 
-                blockManager.releaseBlocks(
-                    file.firstBlock,
-                    file.blockCount
-                );
+                blockManager.releaseBlocks(file.firstBlock, file.blockCount);
             }
         }
     }
 };
 
-FileSystem::FileSystem(int diskCapacity)
-    : impl_(std::make_unique<Impl>(diskCapacity))
+FileSystem::FileSystem(int diskCapacity) : impl_(std::make_unique<Impl>(diskCapacity))
 {
 }
 
@@ -102,9 +92,7 @@ const Directory *FileSystem::rootDirectory() const
 }
 
 // Directory creation
-Directory *FileSystem::createDirectory(
-    const std::string &parentPath,
-    const std::string &directoryName)
+Directory *FileSystem::createDirectory(const std::string &parentPath, const std::string &directoryName)
 {
     if (directoryName.empty())
     {
@@ -116,8 +104,7 @@ Directory *FileSystem::createDirectory(
         return nullptr;
     }
 
-    Directory *parent =
-        impl_->directoryTree.findPath(parentPath);
+    Directory *parent = impl_->directoryTree.findPath(parentPath);
 
     if (parent == nullptr)
     {
@@ -137,10 +124,7 @@ Directory *FileSystem::createDirectory(
         current = current->nextSibling;
     }
 
-    return impl_->directoryTree.createDirectory(
-        parent,
-        directoryName
-    );
+    return impl_->directoryTree.createDirectory(parent, directoryName);
 }
 
 // Find directory using its path
@@ -165,11 +149,9 @@ bool FileSystem::deleteFile(const std::string &filePath)
         return false;
     }
 
-    std::string directoryPath =
-        filePath.substr(0, slashPosition);
+    std::string directoryPath = filePath.substr(0, slashPosition);
 
-    std::string fileName =
-        filePath.substr(slashPosition + 1);
+    std::string fileName = filePath.substr(slashPosition + 1);
 
     if (directoryPath.empty())
     {
@@ -181,8 +163,7 @@ bool FileSystem::deleteFile(const std::string &filePath)
         return false;
     }
 
-    Directory *directory =
-        impl_->directoryTree.findPath(directoryPath);
+    Directory *directory = impl_->directoryTree.findPath(directoryPath);
 
     if (directory == nullptr || directory->files == nullptr)
     {
@@ -200,10 +181,7 @@ bool FileSystem::deleteFile(const std::string &filePath)
             impl_->fileIndex.remove(filePath);
 
             // Release the file's disk blocks
-            impl_->blockManager.releaseBlocks(
-                file.firstBlock,
-                file.blockCount
-            );
+            impl_->blockManager.releaseBlocks(file.firstBlock, file.blockCount);
 
             // Remove the file from the linked list
             directory->files->remove(i);
@@ -219,12 +197,10 @@ bool FileSystem::deleteFile(const std::string &filePath)
 bool FileSystem::deleteDirectory(
     const std::string &directoryPath)
 {
-    Directory *directory =
-        impl_->directoryTree.findPath(directoryPath);
+    Directory *directory = impl_->directoryTree.findPath(directoryPath);
 
     // Cannot delete a missing directory or the root
-    if (directory == nullptr ||
-        directory == impl_->directoryTree.getRoot())
+    if (directory == nullptr || directory == impl_->directoryTree.getRoot())
     {
         return false;
     }
@@ -266,9 +242,7 @@ int FileSystem::freeBlockCount() const
 }
 
 // File indexing
-bool FileSystem::indexFile(
-    const std::string &path,
-    FileNode *file)
+bool FileSystem::indexFile(const std::string &path, FileNode *file)
 {
     return impl_->fileIndex.add(path, file);
 }
@@ -301,40 +275,20 @@ FileNode *FileSystem::createFile(
     const std::string &extension,
     const std::string &content)
 {
-    if (fileName.empty() ||
-        fileName.find('/') != std::string::npos ||
-        extension.find('/') != std::string::npos)
+    if (fileName.empty() || fileName.find('/') != std::string::npos || extension.find('/') != std::string::npos)
     {
         return nullptr;
     }
 
-    Directory *directory =
-        impl_->directoryTree.findPath(directoryPath);
+    Directory *directory = impl_->directoryTree.findPath(directoryPath);
 
     if (directory == nullptr)
     {
         return nullptr;
     }
 
-    // Build the complete file path
-    std::string filePath = directoryPath;
-
-    while (filePath.length() > 1 && filePath.back() == '/')
-    {
-        filePath.pop_back();
-    }
-
-    if (filePath.empty())
-    {
-        filePath = "/";
-    }
-
-    if (filePath.back() != '/')
-    {
-        filePath += "/";
-    }
-
-    filePath += fileName + extension;
+    // Build the canonical file path
+    const std::string filePath = impl_->getDirectoryPath(directory) + "/" + fileName + extension;
 
     if (impl_->fileIndex.contains(filePath))
     {
@@ -354,10 +308,7 @@ FileNode *FileSystem::createFile(
     newFile.size = static_cast<int>(content.length());
 
     // Allocate disk blocks
-    if (!impl_->blockManager.allocateBlocks(
-            content,
-            newFile.firstBlock,
-            newFile.blockCount))
+    if (!impl_->blockManager.allocateBlocks(content, newFile.firstBlock, newFile.blockCount))
     {
         return nullptr;
     }
@@ -370,14 +321,9 @@ FileNode *FileSystem::createFile(
     // Add the stored file to the index
     if (!impl_->fileIndex.add(filePath, storedFile))
     {
-        impl_->blockManager.releaseBlocks(
-            storedFile->firstBlock,
-            storedFile->blockCount
-        );
+        impl_->blockManager.releaseBlocks(storedFile->firstBlock, storedFile->blockCount);
 
-        directory->files->remove(
-            directory->files->size() - 1
-        );
+        directory->files->remove(directory->files->size() - 1);
 
         return nullptr;
     }
@@ -395,6 +341,12 @@ const LinkedList<FileNode> *FileSystem::listFiles(
     if (directory == nullptr)
     {
         return nullptr;
+    }
+
+    if (directory->files == nullptr)
+    {
+        static const LinkedList<FileNode> emptyFiles;
+        return &emptyFiles;
     }
 
     return directory->files;
