@@ -170,6 +170,8 @@ bool FileSystem::deleteFile(const std::string &filePath)
         return false;
     }
 
+    const std::string canonicalFilePath = impl_->getDirectoryPath(directory) + "/" + fileName;
+
     // Find the file inside the directory's linked list
     for (int i = 0; i < directory->files->size(); i++)
     {
@@ -177,8 +179,8 @@ bool FileSystem::deleteFile(const std::string &filePath)
 
         if (file.name + file.extension == fileName)
         {
-            // Remove the index entry first
-            impl_->fileIndex.remove(filePath);
+            // Remove the index entry using the same canonical key used on creation
+            impl_->fileIndex.remove(canonicalFilePath);
 
             // Release the file's disk blocks
             impl_->blockManager.releaseBlocks(file.firstBlock, file.blockCount);
@@ -287,8 +289,11 @@ FileNode *FileSystem::createFile(
         return nullptr;
     }
 
-    // Build the canonical file path
-    const std::string filePath = impl_->getDirectoryPath(directory) + "/" + fileName + extension;
+    // Build the path without the extension, then add it for the index key
+    const std::string canonicalFilePath =
+        impl_->getDirectoryPath(directory) + "/" + fileName;
+
+    const std::string filePath = canonicalFilePath + extension;
 
     if (impl_->fileIndex.contains(filePath))
     {
