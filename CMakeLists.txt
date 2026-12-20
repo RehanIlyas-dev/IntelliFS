@@ -29,6 +29,7 @@ add_executable(test_file_index tests/test_file_index.cpp)
 add_executable(test_file_system src/filesystem/file_system.cpp tests/test_file_system.cpp)
 add_executable(test_queue tests/test_queue.cpp)
 add_executable(test_graph tests/test_graph.cpp)
+add_executable(test_path_resolver tests/test_path_resolver.cpp)
 
 
 add_test(NAME array COMMAND test_array)
@@ -42,3 +43,4 @@ add_test(NAME file_index COMMAND test_file_index)
 add_test(NAME file_system COMMAND test_file_system)
 add_test(NAME queue COMMAND test_queue)
 add_test(NAME graph COMMAND test_graph)
+add_test(NAME path_resolver COMMAND test_path_resolver)

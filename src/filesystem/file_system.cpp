@@ -7,6 +7,7 @@
 #include "block.h"
 #include "directory.h"
 #include "file_node.h"
+#include "path_resolver.h"
 
 #include <memory>
 #include <string>
@@ -22,20 +23,38 @@ public:
     {
     }
 
-    // Build the full path of a directory
-    std::string getDirectoryPath(const Directory *directory) const
+    PathResolver pathResolver;
+
+    Directory *resolveDirectory(const std::string &path)
     {
-        if (directory == nullptr)
+        Directory *root = directoryTree.getRoot();
+
+        return pathResolver.resolveDirectory(root, root, path);
+    }
+
+    bool resolveFilePath(const std::string &path, Directory *&parent, std::string &entryName)
+    {
+        Directory *root = directoryTree.getRoot();
+
+        return pathResolver.resolveParent(root, root, path, parent, entryName);
+    }
+
+    std::string getDirectoryPath(Directory *directory)
+    {
+        return pathResolver.canonicalPath(directory);
+    }
+
+    std::string normalizeFilePath(const std::string &path)
+    {
+        Directory *parent = nullptr;
+        std::string entryName;
+
+        if (!resolveFilePath(path, parent, entryName))
         {
-            return "";
+            return path;
         }
 
-        if (directory->parent == nullptr)
-        {
-            return "/" + directory->name;
-        }
-
-        return getDirectoryPath(directory->parent) + "/" + directory->name;
+        return getDirectoryPath(parent) + "/" + entryName;
     }
 
     // Clean files in a directory and all its subdirectories
@@ -104,7 +123,7 @@ Directory *FileSystem::createDirectory(const std::string &parentPath, const std:
         return nullptr;
     }
 
-    Directory *parent = impl_->directoryTree.findPath(parentPath);
+    Directory *parent = impl_->resolveDirectory(parentPath);
 
     if (parent == nullptr)
     {
@@ -130,40 +149,19 @@ Directory *FileSystem::createDirectory(const std::string &parentPath, const std:
 // Find directory using its path
 Directory *FileSystem::findDirectory(const std::string &path)
 {
-    return impl_->directoryTree.findPath(path);
+    return impl_->resolveDirectory(path);
 }
 
 // Delete a file
 bool FileSystem::deleteFile(const std::string &filePath)
 {
-    if (filePath.empty() || filePath.back() == '/')
+    Directory *directory = nullptr;
+    std::string fileName;
+
+    if (!impl_->resolveFilePath(filePath, directory, fileName))
     {
         return false;
     }
-
-    // Find the last slash
-    std::size_t slashPosition = filePath.find_last_of('/');
-
-    if (slashPosition == std::string::npos)
-    {
-        return false;
-    }
-
-    std::string directoryPath = filePath.substr(0, slashPosition);
-
-    std::string fileName = filePath.substr(slashPosition + 1);
-
-    if (directoryPath.empty())
-    {
-        directoryPath = "/";
-    }
-
-    if (fileName.empty())
-    {
-        return false;
-    }
-
-    Directory *directory = impl_->directoryTree.findPath(directoryPath);
 
     if (directory == nullptr || directory->files == nullptr)
     {
@@ -172,20 +170,16 @@ bool FileSystem::deleteFile(const std::string &filePath)
 
     const std::string canonicalFilePath = impl_->getDirectoryPath(directory) + "/" + fileName;
 
-    // Find the file inside the directory's linked list
     for (int i = 0; i < directory->files->size(); i++)
     {
         FileNode &file = directory->files->get(i);
 
         if (file.name + file.extension == fileName)
         {
-            // Remove the index entry using the same canonical key used on creation
             impl_->fileIndex.remove(canonicalFilePath);
 
-            // Release the file's disk blocks
             impl_->blockManager.releaseBlocks(file.firstBlock, file.blockCount);
 
-            // Remove the file from the linked list
             directory->files->remove(i);
 
             return true;
@@ -196,24 +190,20 @@ bool FileSystem::deleteFile(const std::string &filePath)
 }
 
 // Delete a directory and all its contents
-bool FileSystem::deleteDirectory(
-    const std::string &directoryPath)
+bool FileSystem::deleteDirectory(const std::string &directoryPath)
 {
-    Directory *directory = impl_->directoryTree.findPath(directoryPath);
+    Directory *directory = impl_->resolveDirectory(directoryPath);
 
-    // Cannot delete a missing directory or the root
     if (directory == nullptr || directory == impl_->directoryTree.getRoot())
     {
         return false;
     }
 
-    // Clean files and blocks before deleting the tree nodes
+    const std::string canonicalPath = impl_->getDirectoryPath(directory);
+
     impl_->cleanupDirectory(directory);
 
-    // Now remove the directory from the N-ary tree
-    impl_->directoryTree.deleteDirectory(directoryPath);
-
-    return true;
+    return impl_->directoryTree.deleteDirectory(canonicalPath);
 }
 
 // Block access
@@ -246,25 +236,23 @@ int FileSystem::freeBlockCount() const
 // File indexing
 bool FileSystem::indexFile(const std::string &path, FileNode *file)
 {
-    return impl_->fileIndex.add(path, file);
+    return impl_->fileIndex.add(impl_->normalizeFilePath(path), file);
 }
 
 FileNode *FileSystem::findFile(const std::string &path)
 {
-    return impl_->fileIndex.find(path);
+    return impl_->fileIndex.find(impl_->normalizeFilePath(path));
 }
 
-const FileNode *FileSystem::findFile(
-    const std::string &path) const
+const FileNode *FileSystem::findFile(const std::string &path) const
 {
-    return impl_->fileIndex.find(path);
+    return impl_->fileIndex.find(impl_->normalizeFilePath(path));
 }
 
 bool FileSystem::removeFileIndex(const std::string &path)
 {
-    return impl_->fileIndex.remove(path);
+    return impl_->fileIndex.remove(impl_->normalizeFilePath(path));
 }
-
 int FileSystem::indexedFileCount() const
 {
     return impl_->fileIndex.size();
@@ -282,7 +270,7 @@ FileNode *FileSystem::createFile(
         return nullptr;
     }
 
-    Directory *directory = impl_->directoryTree.findPath(directoryPath);
+    Directory *directory = impl_->resolveDirectory(directoryPath);
 
     if (directory == nullptr)
     {
@@ -340,8 +328,7 @@ FileNode *FileSystem::createFile(
 const LinkedList<FileNode> *FileSystem::listFiles(
     const std::string &directoryPath) const
 {
-    const Directory *directory =
-        impl_->directoryTree.findPath(directoryPath);
+    Directory *directory = impl_->resolveDirectory(directoryPath);
 
     if (directory == nullptr)
     {
