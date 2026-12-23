@@ -1,3 +1,4 @@
+
 #include <cassert>
 #include <iostream>
 #include <stdexcept>
@@ -714,6 +715,52 @@ int main()
     assert(
         renameFilesystem.findDirectory(
             "/Root/EmptyRenamed/Child") == emptyChild);
+
+    // Test multi-block file content storage
+    FileSystem multiBlockFilesystem(10);
+
+    Directory *storage =
+        multiBlockFilesystem.createDirectory("/Root", "Storage");
+
+    assert(storage != nullptr);
+
+    std::string multiBlockContent(150, 'X');
+
+    FileNode *multiBlockFile =
+        multiBlockFilesystem.createFile(
+            "/Root/Storage",
+            "large",
+            ".txt",
+            multiBlockContent);
+
+    assert(multiBlockFile != nullptr);
+    assert(multiBlockFile->size == 150);
+    assert(multiBlockFile->blockCount == 3);
+    assert(multiBlockFile->firstBlock != nullptr);
+
+    // Reconstruct the original content from disk blocks
+    std::string reconstructedContent;
+
+    for (int i = 0; i < multiBlockFile->blockCount; i++)
+    {
+        reconstructedContent +=
+            multiBlockFile->firstBlock[i].data;
+    }
+
+    assert(reconstructedContent == multiBlockContent);
+
+    assert(multiBlockFilesystem.usedBlockCount() == 3);
+    assert(multiBlockFilesystem.freeBlockCount() == 7);
+
+    // Deleting the file must release all three blocks
+    assert(
+        multiBlockFilesystem.deleteFile(
+            "/Root/Storage/large.txt"));
+
+    assert(multiBlockFilesystem.usedBlockCount() == 0);
+    assert(multiBlockFilesystem.freeBlockCount() == 10);
+
+    std::cout << "Multi-block file storage test passed." << std::endl;
 
     std::cout << "All FileSystem integration tests passed." << std::endl;
 

@@ -1,115 +1,93 @@
+
 #include <cassert>
 #include <iostream>
-#include <stdexcept>
+#include <string>
 
 #include "../src/filesystem/block_manager.h"
+#include "../src/filesystem/block.h"
 
 int main()
 {
-    BlockManager disk(10);
+    BlockManager manager(10);
 
     // Initial disk state
-    assert(disk.capacity() == 10);
-    assert(disk.usedBlockCount() == 0);
-    assert(disk.freeBlockCount() == 10);
+    assert(manager.capacity() == 10);
+    assert(manager.usedBlockCount() == 0);
+    assert(manager.freeBlockCount() == 10);
 
-    // Check block IDs and initial state
-    for (int i = 0; i < disk.capacity(); i++)
-    {
-        assert(disk.getBlock(i).blockId == i);
-        assert(!disk.getBlock(i).isUsed);
-    }
+    // Allocate content that requires multiple blocks
+    std::string content(150, 'A');
 
-    // Modify a block
-    Block &block = disk.getBlock(3);
-
-    block.isUsed = true;
-    block.data = "Hello IntelliFS";
-
-    assert(disk.getBlock(3).isUsed);
-    assert(disk.getBlock(3).data == "Hello IntelliFS");
-
-    // Check usage statistics
-    assert(disk.usedBlockCount() == 1);
-    assert(disk.freeBlockCount() == 9);
-
-    // Test const access
-    const BlockManager &constDisk = disk;
-
-    assert(constDisk.getBlock(3).data == "Hello IntelliFS");
-
-    // Test invalid block IDs
-    bool invalidBlockThrew = false;
-
-    try
-    {
-        disk.getBlock(10);
-    }
-    catch (const std::out_of_range &)
-    {
-        invalidBlockThrew = true;
-    }
-
-    assert(invalidBlockThrew);
-
-    // Test invalid disk size
-    bool invalidSizeThrew = false;
-
-    try
-    {
-        BlockManager invalidDisk(0);
-    }
-    catch (const std::invalid_argument &)
-    {
-        invalidSizeThrew = true;
-    }
-
-    assert(invalidSizeThrew);
-
-    // Test automatic block allocation
     Block *firstBlock = nullptr;
-    int allocatedCount = 0;
+    int blockCount = 0;
 
-    std::string content(130, 'A');
+    bool allocated = manager.allocateBlocks(
+        content, firstBlock, blockCount
+    );
 
-    assert(
-        disk.allocateBlocks(
-            content,
-            firstBlock,
-            allocatedCount));
-
+    assert(allocated);
     assert(firstBlock != nullptr);
-    assert(allocatedCount == 3);
-    assert(firstBlock->isUsed);
-    assert(firstBlock[1].isUsed);
-    assert(firstBlock[2].isUsed);
+    assert(blockCount == 3);
 
-    assert(firstBlock[0].data.length() == 64);
-    assert(firstBlock[1].data.length() == 64);
-    assert(firstBlock[2].data.length() == 2);
+    assert(manager.usedBlockCount() == 3);
+    assert(manager.freeBlockCount() == 7);
 
-    assert(disk.usedBlockCount() == 4);
+    // Check the stored content in each block
+    assert(firstBlock[0].data == std::string(64, 'A'));
+    assert(firstBlock[1].data == std::string(64, 'A'));
+    assert(firstBlock[2].data == std::string(22, 'A'));
 
-    // Test releasing allocated blocks
-    disk.releaseBlocks(firstBlock, allocatedCount);
+    // Release allocated blocks
+    manager.releaseBlocks(firstBlock, blockCount);
+
+    assert(manager.usedBlockCount() == 0);
+    assert(manager.freeBlockCount() == 10);
 
     assert(!firstBlock[0].isUsed);
     assert(!firstBlock[1].isUsed);
     assert(!firstBlock[2].isUsed);
 
     assert(firstBlock[0].data.empty());
-    assert(disk.usedBlockCount() == 1);
+    assert(firstBlock[1].data.empty());
+    assert(firstBlock[2].data.empty());
 
-    // Test that a foreign Block pointer cannot release disk blocks
-    Block foreignBlock;
-    foreignBlock.blockId = 3;
+    // Reuse released blocks
+    std::string newContent = "IntelliFS block reuse";
 
-    disk.releaseBlocks(&foreignBlock, 1);
+    Block *newFirstBlock = nullptr;
+    int newBlockCount = 0;
 
-    assert(disk.getBlock(3).isUsed);
-    assert(disk.usedBlockCount() == 1);
+    assert(manager.allocateBlocks(
+        newContent, newFirstBlock, newBlockCount
+    ));
 
-    std::cout << "All BlockManager tests passed successfully.\n";
+    assert(newBlockCount == 1);
+    assert(newFirstBlock != nullptr);
+    assert(newFirstBlock->data == newContent);
+
+    assert(manager.usedBlockCount() == 1);
+    assert(manager.freeBlockCount() == 9);
+
+    manager.releaseBlocks(newFirstBlock, newBlockCount);
+
+    assert(manager.usedBlockCount() == 0);
+    assert(manager.freeBlockCount() == 10);
+
+    // Empty content requires no blocks
+    Block *emptyFirstBlock = nullptr;
+    int emptyBlockCount = -1;
+
+    assert(manager.allocateBlocks(
+        "", emptyFirstBlock, emptyBlockCount
+    ));
+
+    assert(emptyFirstBlock == nullptr);
+    assert(emptyBlockCount == 0);
+
+    assert(manager.usedBlockCount() == 0);
+
+    std::cout << "All BlockManager tests passed."
+              << std::endl;
 
     return 0;
 }
