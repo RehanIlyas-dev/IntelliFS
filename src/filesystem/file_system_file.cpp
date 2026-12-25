@@ -461,3 +461,108 @@ const LinkedList<FileNode> *FileSystem::listFiles(
 
     return directory->files;
 }
+
+bool FileSystem::readFileContent(const std::string &filePath, std::string &content) const
+{
+    Directory *directory = nullptr;
+    std::string entryName;
+
+    if (!impl_->resolveFilePath(filePath, directory, entryName))
+    {
+        return false;
+    }
+
+    if (directory == nullptr || directory->files == nullptr)
+    {
+        return false;
+    }
+
+    const std::string canonicalFilePath = impl_->getDirectoryPath(directory) + "/" + entryName;
+
+    const FileIndex &index = impl_->fileIndex;
+    const FileNode *indexedFile = index.find(canonicalFilePath);
+
+    if (indexedFile == nullptr)
+    {
+        return false;
+    }
+
+    for (int i = 0; i < directory->files->size(); i++)
+    {
+        FileNode &file = directory->files->get(i);
+
+        if (file.name + file.extension != entryName)
+        {
+            continue;
+        }
+
+        if (&file != indexedFile)
+        {
+            return false;
+        }
+
+        content = file.content;
+        return true;
+    }
+
+    return false;
+}
+
+bool FileSystem::writeFileContent(const std::string &filePath, const std::string &content)
+{
+    Directory *directory = nullptr;
+    std::string entryName;
+
+    if (!impl_->resolveFilePath(filePath, directory, entryName))
+    {
+        return false;
+    }
+
+    if (directory == nullptr || directory->files == nullptr)
+    {
+        return false;
+    }
+
+    const std::string canonicalFilePath = impl_->getDirectoryPath(directory) + "/" + entryName;
+
+    FileNode *indexedFile = impl_->fileIndex.find(canonicalFilePath);
+
+    if (indexedFile == nullptr)
+    {
+        return false;
+    }
+
+    for (int i = 0; i < directory->files->size(); i++)
+    {
+        FileNode &file = directory->files->get(i);
+
+        if (file.name + file.extension != entryName)
+        {
+            continue;
+        }
+
+        if (&file != indexedFile)
+        {
+            return false;
+        }
+
+        Block *newFirstBlock = nullptr;
+        int newBlockCount = 0;
+
+        if (!impl_->blockManager.allocateBlocks(content, newFirstBlock, newBlockCount))
+        {
+            return false;
+        }
+
+        impl_->blockManager.releaseBlocks(file.firstBlock, file.blockCount);
+
+        file.firstBlock = newFirstBlock;
+        file.blockCount = newBlockCount;
+        file.content = content;
+        file.size = static_cast<int>(content.length());
+
+        return true;
+    }
+
+    return false;
+}

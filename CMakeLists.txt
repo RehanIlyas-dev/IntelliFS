@@ -19,7 +19,13 @@ add_library(intellifs_filesystem STATIC
   src/filesystem/file_system_search.cpp
 )
 
-add_executable(IntelliFS src/main.cpp)
+add_executable(IntelliFS
+  src/main.cpp
+  src/ui/main_window.h
+  src/ui/main_window.cpp
+  src/ui/text_editor_widget.h
+  src/ui/text_editor_widget.cpp
+)
 
 target_link_libraries(IntelliFS PRIVATE Qt6::Widgets intellifs_filesystem)
 
