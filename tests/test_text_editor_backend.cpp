@@ -41,7 +41,8 @@ int main()
         longerContent));
 
     assert(file->size == static_cast<int>(longerContent.size()));
-    assert(file->blockCount == static_cast<int>(\n        (longerContent.size() + 63) / 64));
+    assert(file->blockCount == static_cast<int>(
+        (longerContent.size() + 63) / 64));
 
     assert(filesystem.readFileContent(
         "/Root/urdu.txt",
