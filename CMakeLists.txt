@@ -121,3 +121,18 @@ add_test(NAME create_file_command COMMAND test_create_file_command)
 add_test(NAME delete_file_command COMMAND test_delete_file_command)
 add_test(NAME move_file_command COMMAND test_move_file_command)
 add_test(NAME copy_file_command COMMAND test_copy_file_command)
+
+add_executable(
+  test_text_editor_backend
+  tests/test_text_editor_backend.cpp
+)
+
+target_link_libraries(
+  test_text_editor_backend
+  PRIVATE intellifs_filesystem
+)
+
+add_test(
+  NAME text_editor_backend
+  COMMAND test_text_editor_backend
+)
