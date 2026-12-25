@@ -198,6 +198,7 @@ void TextEditorWidget::closeEvent(QCloseEvent *event)
 
     if (choice == QMessageBox::Discard)
     {
+        editor_->document()->setModified(false);
         event->accept();
         return;
     }

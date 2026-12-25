@@ -216,10 +216,11 @@ public:
         return true;
     }
 
-    // Write content in place, extend the run, or release surplus blocks
+    // Write content in place, extend the run, or relocate before releasing old blocks
     bool writeBlocks(Block *&firstBlock, int &blockCount, const std::string &content)
     {
-        int requiredBlocks = (static_cast<int>(content.length()) + BLOCK_SIZE - 1) / BLOCK_SIZE;
+        int requiredBlocks =
+            (static_cast<int>(content.length()) + BLOCK_SIZE - 1) / BLOCK_SIZE;
 
         if (firstBlock == nullptr)
         {
@@ -243,9 +244,7 @@ public:
             }
         }
 
-        if (start == -1 ||
-            start + blockCount > totalBlocks ||
-            start + requiredBlocks > totalBlocks)
+        if (start == -1 || start + blockCount > totalBlocks)
         {
             return false;
         }
@@ -260,36 +259,76 @@ public:
             }
         }
 
-        for (int i = blockCount; i < requiredBlocks; i++)
+        // In-place update or shrink
+        if (requiredBlocks <= blockCount)
         {
-            const Block &block = blocks.get(start + i);
-
-            if (block.blockId != start + i || block.isUsed)
+            for (int i = 0; i < requiredBlocks; i++)
             {
-                return false;
+                Block &block = blocks.get(start + i);
+                block.isUsed = true;
+                block.data = content.substr(i * BLOCK_SIZE, BLOCK_SIZE);
+            }
+
+            for (int i = requiredBlocks; i < blockCount; i++)
+            {
+                Block &block = blocks.get(start + i);
+                block.isUsed = false;
+                block.data.clear();
+            }
+
+            blockCount = requiredBlocks;
+
+            if (requiredBlocks == 0)
+            {
+                firstBlock = nullptr;
+            }
+
+            return true;
+        }
+
+        // Growth: try extending the existing contiguous run first
+        bool canExtend = start + requiredBlocks <= totalBlocks;
+
+        if (canExtend)
+        {
+            for (int i = blockCount; i < requiredBlocks; i++)
+            {
+                const Block &block = blocks.get(start + i);
+
+                if (block.blockId != start + i || block.isUsed)
+                {
+                    canExtend = false;
+                    break;
+                }
             }
         }
 
-        for (int i = 0; i < requiredBlocks; i++)
+        if (canExtend)
         {
-            Block &block = blocks.get(start + i);
-            block.isUsed = true;
-            block.data = content.substr(i * BLOCK_SIZE, BLOCK_SIZE);
+            for (int i = 0; i < requiredBlocks; i++)
+            {
+                Block &block = blocks.get(start + i);
+                block.isUsed = true;
+                block.data = content.substr(i * BLOCK_SIZE, BLOCK_SIZE);
+            }
+
+            blockCount = requiredBlocks;
+            return true;
         }
 
-        for (int i = requiredBlocks; i < blockCount; i++)
+        // Growth: relocate into another free contiguous region before releasing old blocks
+        Block *replacementFirst = nullptr;
+        int replacementCount = 0;
+
+        if (!allocateBlocks(content, replacementFirst, replacementCount))
         {
-            Block &block = blocks.get(start + i);
-            block.isUsed = false;
-            block.data.clear();
+            return false;
         }
 
-        blockCount = requiredBlocks;
+        releaseBlocks(firstBlock, blockCount);
 
-        if (requiredBlocks == 0)
-        {
-            firstBlock = nullptr;
-        }
+        firstBlock = replacementFirst;
+        blockCount = replacementCount;
 
         return true;
     }

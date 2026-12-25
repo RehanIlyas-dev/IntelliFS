@@ -142,6 +142,50 @@ int main()
     // Invalid block pointer must be rejected
     assert(!smallDisk.readBlocks(singleBlock, 1, reconstructed));
 
+    // Growth through relocation when the next block belongs to another file
+    BlockManager fragmentedDisk(6);
+
+    Block *fileA = nullptr;
+    int countA = 0;
+    Block *fileB = nullptr;
+    int countB = 0;
+
+    assert(fragmentedDisk.allocateBlocks("A", fileA, countA));
+    assert(fragmentedDisk.allocateBlocks("B", fileB, countB));
+    assert(countA == 1);
+    assert(countB == 1);
+    assert(fileA->blockId == 0);
+    assert(fileB->blockId == 1);
+
+    assert(fragmentedDisk.writeBlocks(fileA, countA, longText));
+    assert(countA == 3);
+    assert(fileA->blockId == 2);
+    assert(fragmentedDisk.usedBlockCount() == 4);
+    assert(fragmentedDisk.freeBlockCount() == 2);
+    assert(fragmentedDisk.readBlocks(fileA, countA, reconstructed));
+    assert(reconstructed == longText);
+    assert(fragmentedDisk.readBlocks(fileB, countB, reconstructed));
+    assert(reconstructed == "B");
+    assert(!fragmentedDisk.getBlock(0).isUsed);
+
+    // Failed relocation leaves the original file untouched
+    BlockManager tightDisk(5);
+
+    Block *tightA = nullptr;
+    Block *tightB = nullptr;
+    Block *tightC = nullptr;
+    int tightCountA = 0;
+    int tightCountB = 0;
+    int tightCountC = 0;
+
+    assert(tightDisk.allocateBlocks("A", tightA, tightCountA));
+    assert(tightDisk.allocateBlocks("B", tightB, tightCountB));
+    assert(tightDisk.allocateBlocks("C", tightC, tightCountC));
+    assert(!tightDisk.writeBlocks(tightA, tightCountA, longText));
+    assert(tightCountA == 1);
+    assert(tightDisk.readBlocks(tightA, tightCountA, reconstructed));
+    assert(reconstructed == "A");
+
     std::cout << "All BlockManager tests passed."
               << std::endl;
 
