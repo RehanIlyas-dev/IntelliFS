@@ -3,6 +3,7 @@
 #include "../filesystem/file_system.h"
 #include "text_editor_widget.h"
 
+#include <QCloseEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -50,6 +51,9 @@ void MainWindow::openEditor()
         editor_ = new TextEditorWidget(fileSystem_, path, this);
         editor_->setWindowFlag(Qt::Window);
 
+        editor_->show();
+        editor_->raise();
+
         if (editor_->currentFilePath().empty())
         {
             statusLabel_->setText(
@@ -57,14 +61,36 @@ void MainWindow::openEditor()
             return;
         }
     }
-    else if (!editor_->openFile(path))
+    else
     {
-        statusLabel_->setText(
-            tr("Could not open file. Save current changes first."));
+        editor_->show();
+        editor_->raise();
+
+        if (editor_->isModified() && editor_->currentFilePath() != path)
+        {
+            statusLabel_->setText(
+                tr("Save or discard current changes before opening another file."));
+            return;
+        }
+
+        if (!editor_->openFile(path))
+        {
+            statusLabel_->setText(
+                tr("Could not open file. Check the path and extension."));
+            return;
+        }
+    }
+
+    statusLabel_->setText(tr("Text editor open."));
+}
+
+void MainWindow::closeEvent(QCloseEvent *event)
+{
+    if (editor_ != nullptr && editor_->isVisible() && !editor_->close())
+    {
+        event->ignore();
         return;
     }
 
-    editor_->show();
-    editor_->raise();
-    statusLabel_->setText(tr("Text editor open."));
+    event->accept();
 }

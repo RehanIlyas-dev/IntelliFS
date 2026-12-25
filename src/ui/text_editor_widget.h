@@ -4,6 +4,7 @@
 #include <string>
 
 class FileSystem;
+class QCloseEvent;
 class QLabel;
 class QPlainTextEdit;
 class QPushButton;
@@ -18,6 +19,9 @@ public:
 
     bool isModified() const;
     const std::string &currentFilePath() const;
+
+protected:
+    void closeEvent(QCloseEvent *event) override;
 
 private:
     static bool isTxtExtension(const std::string &extension);

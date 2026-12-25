@@ -762,6 +762,40 @@ int main()
 
     std::cout << "Multi-block file storage test passed." << std::endl;
 
+    // One-block in-place update and authoritative block reads
+    FileSystem tinyDisk(1);
+
+    FileNode *tinyFile = tinyDisk.createFile(
+        "/Root", "note", ".txt", "hello");
+
+    assert(tinyFile != nullptr);
+    assert(tinyDisk.usedBlockCount() == 1);
+    assert(tinyDisk.freeBlockCount() == 0);
+
+    assert(tinyDisk.writeFileContent("/Root/note.txt", "WORLD"));
+    assert(tinyDisk.usedBlockCount() == 1);
+
+    std::string diskContent;
+
+    assert(tinyDisk.readFileContent("/Root/note.txt", diskContent));
+    assert(diskContent == "WORLD");
+    assert(tinyFile->content == "WORLD");
+
+    // Direct block edits must be visible through readFileContent
+    tinyDisk.blockAt(0).data = "DIRECT";
+
+    assert(tinyDisk.readFileContent("/Root/note.txt", diskContent));
+    assert(diskContent == "DIRECT");
+    assert(tinyFile->content == "DIRECT");
+
+    // Empty content releases the block
+    assert(tinyDisk.writeFileContent("/Root/note.txt", ""));
+    assert(tinyFile->firstBlock == nullptr);
+    assert(tinyFile->blockCount == 0);
+    assert(tinyDisk.usedBlockCount() == 0);
+    assert(tinyDisk.readFileContent("/Root/note.txt", diskContent));
+    assert(diskContent.empty());
+
     std::cout << "All FileSystem integration tests passed." << std::endl;
 
     return 0;

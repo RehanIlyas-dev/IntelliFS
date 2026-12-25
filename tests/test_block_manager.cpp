@@ -86,6 +86,62 @@ int main()
 
     assert(manager.usedBlockCount() == 0);
 
+    // One-block in-place overwrite and shrink
+    BlockManager singleDisk(1);
+
+    Block *singleBlock = nullptr;
+    int singleCount = 0;
+
+    assert(singleDisk.allocateBlocks("hello", singleBlock, singleCount));
+    assert(singleCount == 1);
+    assert(singleDisk.freeBlockCount() == 0);
+
+    assert(singleDisk.writeBlocks(singleBlock, singleCount, "WORLD"));
+    assert(singleCount == 1);
+    assert(singleDisk.usedBlockCount() == 1);
+
+    std::string reconstructed;
+
+    assert(singleDisk.readBlocks(singleBlock, singleCount, reconstructed));
+    assert(reconstructed == "WORLD");
+
+    assert(singleDisk.writeBlocks(singleBlock, singleCount, ""));
+    assert(singleBlock == nullptr);
+    assert(singleCount == 0);
+    assert(singleDisk.usedBlockCount() == 0);
+
+    // Growth by extending the existing contiguous run
+    BlockManager growDisk(3);
+
+    Block *growBlock = nullptr;
+    int growCount = 0;
+
+    assert(growDisk.allocateBlocks("abc", growBlock, growCount));
+    assert(growCount == 1);
+
+    const std::string longText(130, 'Z');
+
+    assert(growDisk.writeBlocks(growBlock, growCount, longText));
+    assert(growCount == 3);
+    assert(growDisk.readBlocks(growBlock, growCount, reconstructed));
+    assert(reconstructed == longText);
+
+    // Failed growth must preserve the original data
+    BlockManager smallDisk(2);
+
+    Block *smallBlock = nullptr;
+    int smallCount = 0;
+
+    assert(smallDisk.allocateBlocks("abc", smallBlock, smallCount));
+    assert(!smallDisk.writeBlocks(smallBlock, smallCount, longText));
+    assert(smallCount == 1);
+    assert(smallDisk.usedBlockCount() == 1);
+    assert(smallDisk.readBlocks(smallBlock, smallCount, reconstructed));
+    assert(reconstructed == "abc");
+
+    // Invalid block pointer must be rejected
+    assert(!smallDisk.readBlocks(singleBlock, 1, reconstructed));
+
     std::cout << "All BlockManager tests passed."
               << std::endl;
 

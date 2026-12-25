@@ -167,6 +167,133 @@ public:
         }
     }
 
+    // Reconstruct content from the blocks owned by a file
+    bool readBlocks(const Block *firstBlock, int blockCount, std::string &content) const
+    {
+        content.clear();
+
+        if (firstBlock == nullptr)
+        {
+            return blockCount == 0;
+        }
+
+        if (blockCount <= 0)
+        {
+            return false;
+        }
+
+        int start = -1;
+
+        for (int i = 0; i < totalBlocks; i++)
+        {
+            if (&blocks.get(i) == firstBlock)
+            {
+                start = i;
+                break;
+            }
+        }
+
+        if (start == -1 || start + blockCount > totalBlocks)
+        {
+            return false;
+        }
+
+        std::string reconstructed;
+
+        for (int i = 0; i < blockCount; i++)
+        {
+            const Block &block = blocks.get(start + i);
+
+            if (block.blockId != start + i || !block.isUsed)
+            {
+                return false;
+            }
+
+            reconstructed += block.data;
+        }
+
+        content = reconstructed;
+        return true;
+    }
+
+    // Write content in place, extend the run, or release surplus blocks
+    bool writeBlocks(Block *&firstBlock, int &blockCount, const std::string &content)
+    {
+        int requiredBlocks = (static_cast<int>(content.length()) + BLOCK_SIZE - 1) / BLOCK_SIZE;
+
+        if (firstBlock == nullptr)
+        {
+            if (requiredBlocks == 0)
+            {
+                blockCount = 0;
+                return true;
+            }
+
+            return allocateBlocks(content, firstBlock, blockCount);
+        }
+
+        int start = -1;
+
+        for (int i = 0; i < totalBlocks; i++)
+        {
+            if (&blocks.get(i) == firstBlock)
+            {
+                start = i;
+                break;
+            }
+        }
+
+        if (start == -1 ||
+            start + blockCount > totalBlocks ||
+            start + requiredBlocks > totalBlocks)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < blockCount; i++)
+        {
+            const Block &block = blocks.get(start + i);
+
+            if (block.blockId != start + i || !block.isUsed)
+            {
+                return false;
+            }
+        }
+
+        for (int i = blockCount; i < requiredBlocks; i++)
+        {
+            const Block &block = blocks.get(start + i);
+
+            if (block.blockId != start + i || block.isUsed)
+            {
+                return false;
+            }
+        }
+
+        for (int i = 0; i < requiredBlocks; i++)
+        {
+            Block &block = blocks.get(start + i);
+            block.isUsed = true;
+            block.data = content.substr(i * BLOCK_SIZE, BLOCK_SIZE);
+        }
+
+        for (int i = requiredBlocks; i < blockCount; i++)
+        {
+            Block &block = blocks.get(start + i);
+            block.isUsed = false;
+            block.data.clear();
+        }
+
+        blockCount = requiredBlocks;
+
+        if (requiredBlocks == 0)
+        {
+            firstBlock = nullptr;
+        }
+
+        return true;
+    }
+
     int capacity() const
     {
         return totalBlocks;

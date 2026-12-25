@@ -185,8 +185,16 @@ FileNode *FileSystem::copyFile(const std::string &sourceFilePath, const std::str
         return nullptr;
     }
 
+    // Read the authoritative content from the virtual disk before copying
+    std::string sourceContent;
+
+    if (!readFileContent(sourceCanonicalPath, sourceContent))
+    {
+        return nullptr;
+    }
+
     // Create a completely independent file with newly allocated blocks
-    return createFile(destinationDirectoryPath, copyName, sourceFile->extension, sourceFile->content);
+    return createFile(destinationDirectoryPath, copyName, sourceFile->extension, sourceContent);
 }
 
 // Delete a file
@@ -501,7 +509,16 @@ bool FileSystem::readFileContent(const std::string &filePath, std::string &conte
             return false;
         }
 
-        content = file.content;
+        std::string diskContent;
+
+        if (!impl_->blockManager.readBlocks(
+                file.firstBlock, file.blockCount, diskContent))
+        {
+            return false;
+        }
+
+        content = diskContent;
+        file.content = diskContent;
         return true;
     }
 
@@ -546,18 +563,12 @@ bool FileSystem::writeFileContent(const std::string &filePath, const std::string
             return false;
         }
 
-        Block *newFirstBlock = nullptr;
-        int newBlockCount = 0;
-
-        if (!impl_->blockManager.allocateBlocks(content, newFirstBlock, newBlockCount))
+        if (!impl_->blockManager.writeBlocks(
+                file.firstBlock, file.blockCount, content))
         {
             return false;
         }
 
-        impl_->blockManager.releaseBlocks(file.firstBlock, file.blockCount);
-
-        file.firstBlock = newFirstBlock;
-        file.blockCount = newBlockCount;
         file.content = content;
         file.size = static_cast<int>(content.length());
 

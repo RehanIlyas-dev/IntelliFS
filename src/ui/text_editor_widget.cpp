@@ -4,8 +4,10 @@
 #include "../filesystem/file_node.h"
 
 #include <QByteArray>
+#include <QCloseEvent>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -160,4 +162,45 @@ bool TextEditorWidget::isModified() const
 const std::string &TextEditorWidget::currentFilePath() const
 {
     return currentFilePath_;
+}
+
+void TextEditorWidget::closeEvent(QCloseEvent *event)
+{
+    if (!isModified())
+    {
+        event->accept();
+        return;
+    }
+
+    QMessageBox::StandardButton choice = QMessageBox::question(
+        this,
+        tr("Unsaved changes"),
+        tr("Save changes to %1 before closing?")
+            .arg(QString::fromUtf8(
+                currentFilePath_.data(),
+                static_cast<qsizetype>(currentFilePath_.size()))),
+        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
+        QMessageBox::Save);
+
+    if (choice == QMessageBox::Save)
+    {
+        if (saveFile())
+        {
+            event->accept();
+        }
+        else
+        {
+            event->ignore();
+        }
+
+        return;
+    }
+
+    if (choice == QMessageBox::Discard)
+    {
+        event->accept();
+        return;
+    }
+
+    event->ignore();
 }

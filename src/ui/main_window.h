@@ -4,6 +4,7 @@
 #include <string>
 
 class FileSystem;
+class QCloseEvent;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -13,6 +14,9 @@ class MainWindow final : public QWidget
 {
 public:
     explicit MainWindow(FileSystem &fileSystem, QWidget *parent = nullptr);
+
+protected:
+    void closeEvent(QCloseEvent *event) override;
 
 private:
     void openEditor();
