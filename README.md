@@ -1,69 +1,138 @@
 # IntelliFS
 
-A virtual file system built with C++17 and Qt 6 to demonstrate data structures and algorithms.
+A virtual file system simulator built from scratch in C++17 and Qt 6 to demonstrate data structures and algorithms.
 
 ## Project Information
 
-- Course: Data Structures and Algorithms, 3rd semester
-- Instructor: Sir Nazeef
-- Team: Rehan Ilyas (2025-CS-65), Azlan Farooq (2025-CS-102)
-- Duration: 18 days, 9 milestones
-- Language: C++17
-- Framework: Qt 6 Widgets
-- Build system: CMake and Ninja
-- Version control: Git and GitHub
+| Field           | Detail                                                                 |
+| --------------- | ---------------------------------------------------------------------- |
+| Course          | Data Structures and Algorithms, 3rd semester                           |
+| Instructor      | Sir Nazeef                                                             |
+| Team            | Rehan Ilyas (2025-CS-65), Azlan Farooq (2025-CS-102)                   |
+| Duration        | 18-day development plan, 9 milestones                                  |
+| Language        | C++17, no third-party container or storage library for core structures |
+| GUI             | Qt 6 Widgets                                                           |
+| Build           | CMake, Ninja                                                           |
+| Version control | Git, GitHub                                                            |
 
-## Project Overview
+## Overview
 
-IntelliFS is a simulator. It stores files, folders and disk blocks in its own data structures. It does not change the host operating system's filesystem.
+IntelliFS simulates a file system entirely in memory. It stores directories, files and fixed-size disk blocks using custom data structures written for this course. It does not modify the host operating system's filesystem.
 
-The finished application is planned to support search, a text editor, undo and redo, symbolic links with cycle detection, a recycle bin, and save and load. At present the data structures, the FileSystem integration layer and file and folder CRUD work. The Qt window is still a placeholder.
+The host filesystem is never touched. Virtual disk contents are lost when the application closes; saving to real disk is planned for milestone M7.1.
 
-Progress is measured against the 18-day milestone plan. The notes below are current as of 20 December 2026.
+The long-term feature set includes file and folder operations, block storage, search, a text editor, undo and redo, symbolic links with cycle detection, a recycle bin, and persistence. The sections below describe what exists today, not the full plan.
 
-## Current Progress
+## Current Status
 
-| Milestone | Scope                                                    | Status                                      |
-| --------- | -------------------------------------------------------- | ------------------------------------------- |
-| M1.1      | Project setup, Qt6 and CMake, Git workflow               | Complete, merged to main in pull request #1 |
-| M1.2      | Array, Linked List, N-ary Tree, test programs            | Complete                                    |
-| M2.1      | HashMap with separate chaining, Stack                    | Complete, merged in pull requests #2 and #5 |
-| M2.2      | FileSystem class joining the structures                  | Complete. Rehan's part in PR #4, Azlan's in PR #8 |
-| M3.1      | File CRUD, path resolution, rename, copy and move        | In progress on `feature/M3.1-path-crud`, not merged |
-| M3.2 to M9| Search, UI, persistence, testing, documentation          | Not started                                 |
+Status is current as of 25 December 2026. `main` contains milestones through M3.1. Later work lives on `rehan` and `feature/M4.2-command-pattern` until it is merged.
 
-## Implemented Components
+| Milestone | Deliverable                                                                       | Status                                                                |
+| --------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| M1.1      | Qt6 and CMake setup, `.gitignore`, Git workflow                                 | Complete, merged                                                      |
+| M1.2      | Array, Linked List, N-ary Tree with tests                                         | Complete, merged                                                      |
+| M2.1      | All seven data structures with tests                                              | Complete, merged                                                      |
+| M2.2      | `FileSystem` facade with PIMPL, block manager, file index, directory file lists | Complete, merged                                                      |
+| M3.1      | Path resolution, file and directory CRUD, rename, copy, move, block storage tests | Complete, merged                                                      |
+| M3.2      | BFS name and extension search, recursive listing                                  | Implemented on working branch, pending merge                          |
+| M4.1      | Qt text editor for `.txt` files, UTF-8 content, block-backed read and write     | Implemented on working branch, pending merge                          |
+| M4.2      | Command classes with execute and undo                                             | Partial: five commands and tests exist; undo and redo UI is not wired |
+| M5 to M9  | Links, recycle bin, full UI, persistence, integration, documentation              | Not started                                                           |
 
-- **Setup:** `CMakeLists.txt`, `src/main.cpp` with an empty Qt window, and `.gitignore`. Merged in pull request #1.
-- **M1.2:** `array.h`, `linked_list.h` and `nary_tree.h` in `src/core`. Block, file and directory structs in `src/filesystem` are definitions only.
-- **M2.1:** `hash_map.h`, `stack.h`, `queue.h` and `graph.h`. All seven data structures are implemented. Merged in pull requests #2 and #5.
-- **M2.2:** `block_manager.h`, `file_index.h` and `file_system.h/.cpp`. `FileSystem` uses PIMPL and owns `BlockManager`, `NaryTree` and `FileIndex`. Merged in pull requests #3, #4 and #8.
-- **M3.1:** `path_resolver.h` plus file and directory CRUD in `file_system_file.cpp` and `file_system_directory.cpp`. `FileSystem` was split into a static library for cleaner CMake linking. Not merged yet.
-- **Tests:** fifteen standalone programs in `tests/`, one per component. All pass.
+## Architecture
+
+```
+Custom data structures (src/core)
+    Array, LinkedList, HashMap, Stack, Queue, Graph, NaryTree
+                |
+Filesystem components (src/filesystem)
+    BlockManager, FileIndex, PathResolver, FileSearchResult
+                |
+FileSystem facade (src/filesystem/file_system*.cpp)
+    PIMPL, CRUD, search, path resolution, block-backed content access
+                |
+Commands (src/commands)
+    Command interface, create / delete / rename / copy / move commands
+                |
+Qt UI (src/ui)
+    MainWindow, TextEditorWidget
+```
+
+`FileSystem` hides its implementation behind a `std::unique_ptr<Impl>` (PIMPL). `Impl` owns a `BlockManager`, a `NaryTree` and a `FileIndex`. `BlockManager` is the authority for file content. `FileNode.content` is a synchronized cache refreshed on read and write.
+
+### Implemented Components
+
+- **Core structures:** `array.h`, `linked_list.h`, `hash_map.h` with separate chaining and rehash, `stack.h`, `queue.h`, `graph.h` with adjacency lists and BFS, `nary_tree.h`.
+- **Virtual disk:** `block_manager.h` uses 64-byte blocks. Writes reuse existing blocks when content fits, extend the contiguous run when possible, and relocate to another free run before releasing old blocks. Failed growth leaves the original file untouched.
+- **Indexing and paths:** `file_index.h` maps canonical paths to `FileNode*` using `HashMap`. `path_resolver.h` handles absolute and relative paths, `.`, `..`, repeated slashes and an optional `Root` prefix.
+- **FileSystem API:** create, delete, rename, copy and move for files and directories; directory listing; BFS search by name and extension; recursive listing; block-backed `readFileContent` and `writeFileContent`.
+- **Command pattern:** `command.h` declares `execute()` and `undo()`. Concrete commands store the state required to reverse their own operation. Five file commands are implemented and tested.
+- **Qt interface:** `MainWindow` keeps the main `IntelliFS` window with a path field and an "Open Text Editor" button. `TextEditorWidget` edits `.txt` files in UTF-8, has a Save button, and prompts Save, Discard or Cancel when closed with unsaved changes.
+
+## Building and Running
+
+Requirements: a C++17 compiler, CMake, Ninja and the Qt6 Widgets development package (`qt6-base-dev` on Ubuntu).
+
+```bash
+cmake -S . -B build
+cmake --build build
+./build/IntelliFS
+```
+
+If CMake cannot find Qt6, pass its config directory explicitly:
+
+```bash
+cmake -S . -B build -DQt6_DIR=/usr/lib/x86_64-linux-gnu/cmake/Qt6
+```
+
+In VS Code, use the CMake Tools extension to configure and build. Do not run `main.cpp` with Code Runner, because Code Runner does not pass Qt include paths or link the project libraries.
+
+The application opens the `IntelliFS` main window. The default file path is `/Root/Documents/notes.txt`, seeded on startup with sample text. Click **Open Text Editor** to open the editor as a separate window bound to the same `FileSystem` instance.
 
 ## Testing
 
-Each test program has its own `main()` and uses `assert`. Compile and run one like this:
+CMake builds two static libraries (`intellifs_filesystem` and `intellifs_commands`), the GUI target and 21 test executables. Run the full suite with:
 
-```
-g++ -std=c++17 -Wall -Wextra tests/test_stack.cpp -o /tmp/test_stack
-/tmp/test_stack
-```
-
-Replace the source file name to run the other fourteen tests. A passing test exits with code 0 and prints one success line.
-
-To run all fifteen tests at once, configure and build the project first, then run:
-
-```
-cmake -S . -B build
-cmake --build build
+```bash
 ctest --test-dir build --output-on-failure
 ```
 
+To run one test directly:
+
+```bash
+./build/test_file_system
+./build/test_create_file_command
+```
+
+Each test program has its own `main()` and uses `assert`. A passing test exits with code 0.
+
 ## Project Structure
 
-- `src/core`: custom data structures, array, linked list, hash map, stack, queue, graph and N-ary tree
-- `src/filesystem`: structs, block manager, file index, path resolver and FileSystem split into core, file and directory sources, with an internal Impl header
-- `src/ui`: Qt interface, empty for now
-- `tests`: standalone test programs
-- `build`: generated CMake output, ignored by Git
+```
+src/
+  core/          custom data structures
+  filesystem/    blocks, file nodes, directories, index, path resolver,
+                 FileSystem facade, search, internal Impl header
+  commands/      Command interface and concrete file commands
+  ui/            MainWindow and TextEditorWidget
+  main.cpp       application entry point
+tests/           standalone unit and integration test programs
+build/           generated CMake output, ignored by Git
+```
+
+## Known Limitations
+
+- Virtual disk contents are not persisted to the host filesystem.
+- Undo and redo are not connected to the UI yet. No `CommandManager`, undo stack, redo stack or keyboard shortcuts exist.
+- Only file operations have command classes. Directory operations do not.
+- The UI has no file chooser, file browser, context menus or Ctrl+S shortcut.
+- Search is BFS over the directory tree, using `FileIndex` only to verify consistency. Name search is substring-based and case-insensitive for ASCII.
+- Symbolic links, cycle detection, recycle bin, sorting and save/load are not implemented.
+
+## Git Workflow
+
+- `main`: stable code, updated through pull requests.
+- `rehan`, `azlan`: personal branches for each team member.
+- `feature/M<id>-<name>`: one branch per milestone task.
+
+Shared files such as `CMakeLists.txt` and `src/main.cpp` require both partners to agree before a merge.
