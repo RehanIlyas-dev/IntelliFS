@@ -281,6 +281,111 @@ public:
         return true;
     }
 
+    bool moveDirectory(Directory *target, Directory *newParent)
+    {
+        if (target == nullptr || newParent == nullptr || target == root || target->parent == nullptr)
+        {
+            return false;
+        }
+
+        // Both directories must belong to this tree
+        auto belongsToTree = [this](Directory *directory)
+        {
+            while (directory != nullptr && directory != root)
+            {
+                directory = directory->parent;
+            }
+
+            return directory == root;
+        };
+
+        if (!belongsToTree(target) || !belongsToTree(newParent))
+        {
+            return false;
+        }
+
+        Directory *oldParent = target->parent;
+
+        // Moving to the existing parent changes nothing
+        if (oldParent == newParent)
+        {
+            return true;
+        }
+
+        // Reject moving a directory into its own subtree
+        Directory *ancestor = newParent;
+
+        while (ancestor != nullptr)
+        {
+            if (ancestor == target)
+            {
+                return false;
+            }
+
+            ancestor = ancestor->parent;
+        }
+
+        // Prevent duplicate sibling names
+        Directory *sibling = newParent->firstChild;
+
+        while (sibling != nullptr)
+        {
+            if (sibling->name == target->name)
+            {
+                return false;
+            }
+
+            sibling = sibling->nextSibling;
+        }
+
+        // Find the target in its current parent's child list
+        Directory *previous = nullptr;
+        Directory *current = oldParent->firstChild;
+
+        while (current != nullptr && current != target)
+        {
+            previous = current;
+            current = current->nextSibling;
+        }
+
+        if (current == nullptr)
+        {
+            return false;
+        }
+
+        // Detach from the old parent
+        if (previous == nullptr)
+        {
+            oldParent->firstChild = target->nextSibling;
+        }
+        else
+        {
+            previous->nextSibling = target->nextSibling;
+        }
+
+        target->nextSibling = nullptr;
+        target->parent = newParent;
+
+        // Attach to the new parent
+        if (newParent->firstChild == nullptr)
+        {
+            newParent->firstChild = target;
+        }
+        else
+        {
+            Directory *last = newParent->firstChild;
+
+            while (last->nextSibling != nullptr)
+            {
+                last = last->nextSibling;
+            }
+
+            last->nextSibling = target;
+        }
+
+        return true;
+    }
+
     NaryTree(const NaryTree &) = delete;
 
     NaryTree &operator=(const NaryTree &) = delete;

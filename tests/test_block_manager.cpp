@@ -76,9 +76,7 @@ int main()
         disk.allocateBlocks(
             content,
             firstBlock,
-            allocatedCount
-        )
-    );
+            allocatedCount));
 
     assert(firstBlock != nullptr);
     assert(allocatedCount == 3);
@@ -102,6 +100,14 @@ int main()
     assert(firstBlock[0].data.empty());
     assert(disk.usedBlockCount() == 1);
 
+    // Test that a foreign Block pointer cannot release disk blocks
+    Block foreignBlock;
+    foreignBlock.blockId = 3;
+
+    disk.releaseBlocks(&foreignBlock, 1);
+
+    assert(disk.getBlock(3).isUsed);
+    assert(disk.usedBlockCount() == 1);
 
     std::cout << "All BlockManager tests passed successfully.\n";
 
