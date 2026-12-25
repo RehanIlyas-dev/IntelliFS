@@ -3,6 +3,9 @@
 #include <memory>
 #include <string>
 
+#include <vector>
+#include "file_search_result.h"
+
 struct Block;
 struct Directory;
 struct FileNode;
@@ -52,6 +55,11 @@ public:
     Directory *copyDirectory(const std::string &sourceDirectoryPath, const std::string &destinationParentPath, const std::string &newName);
     bool moveFile(const std::string &sourceFilePath, const std::string &destinationDirectoryPath);
     bool moveDirectory(const std::string &sourceDirectoryPath, const std::string &destinationParentPath);
+
+    std::vector<FileSearchResult> searchByName(const std::string &query);
+    std::vector<FileSearchResult> searchByExtension(const std::string &extension);
+    std::vector<FileSearchResult> listFilesRecursive(const std::string &directoryPath);
+    
     bool removeFileIndex(const std::string &path);
 
     int indexedFileCount() const;
