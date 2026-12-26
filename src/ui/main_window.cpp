@@ -106,8 +106,21 @@ MainWindow::MainWindow(FileSystem &fileSystem, QWidget *parent)
     undoShortcut->setContext(Qt::WindowShortcut);
     redoShortcut->setContext(Qt::WindowShortcut);
 
-    connect(undoShortcut, &QShortcut::activated, this, [this]() { undoOperation(); });
-    connect(redoShortcut, &QShortcut::activated, this, [this]() { redoOperation(); });
+    connect(undoShortcut, &QShortcut::activated, this, [this]()
+    {
+        if (editor_ == nullptr || !editor_->isActiveWindow())
+        {
+            undoOperation();
+        }
+    });
+
+    connect(redoShortcut, &QShortcut::activated, this, [this]()
+    {
+        if (editor_ == nullptr || !editor_->isActiveWindow())
+        {
+            redoOperation();
+        }
+    });
 }
 
 void MainWindow::showCommandResult(bool success, const QString &successMessage)
