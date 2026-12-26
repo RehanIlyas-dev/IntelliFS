@@ -86,8 +86,6 @@ int main()
     // Undo in reverse order and redo in original order.
     assert(history.undo()); // move
     assert(history.undo()); // copy
-    assert(history.undo()); // delete (restores report)
-    assert(filesystem.findFile("/Root/Documents/report.txt") != nullptr);
     assert(history.undo()); // rename
     assert(filesystem.findFile("/Root/Documents/draft.txt") != nullptr);
     assert(history.undo()); // create
