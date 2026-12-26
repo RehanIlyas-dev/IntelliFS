@@ -6,6 +6,7 @@
 #include <QByteArray>
 #include <QCloseEvent>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPlainTextEdit>
@@ -15,13 +16,45 @@
 #include <cctype>
 #include <cstddef>
 
+// Handle editor redo directly at the text input, before the main window
+// can interpret Ctrl+Y as a file-operation redo shortcut.
+class TextEditorInput final : public QPlainTextEdit
+{
+public:
+    explicit TextEditorInput(QWidget *parent = nullptr)
+        : QPlainTextEdit(parent)
+    {
+    }
+
+protected:
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        const Qt::KeyboardModifiers modifiers = event->modifiers();
+
+        const bool controlY =
+            event->key() == Qt::Key_Y &&
+            modifiers.testFlag(Qt::ControlModifier) &&
+            !modifiers.testFlag(Qt::AltModifier) &&
+            !modifiers.testFlag(Qt::MetaModifier);
+
+        if (controlY)
+        {
+            redo();
+            event->accept();
+            return;
+        }
+
+        QPlainTextEdit::keyPressEvent(event);
+    }
+};
+
 TextEditorWidget::TextEditorWidget(
     FileSystem &fileSystem,
     const std::string &filePath,
     QWidget *parent)
     : QWidget(parent),
       fileSystem_(fileSystem),
-      editor_(new QPlainTextEdit(this)),
+      editor_(new TextEditorInput(this)),
       filePathLabel_(new QLabel(this)),
       statusLabel_(new QLabel(this)),
       saveButton_(new QPushButton(tr("Save"), this))
@@ -34,9 +67,7 @@ TextEditorWidget::TextEditorWidget(
 
     editor_->setObjectName("textEditor");
 
-    // QPlainTextEdit already handles Ctrl+Z and Ctrl+Y natively.
-    // Keeping extra shortcuts here can conflict with its built-in key bindings.
-
+    // Ctrl+Y is handled directly by TextEditorInput.
     topLayout->addWidget(filePathLabel_, 1);
     topLayout->addWidget(saveButton_);
 
