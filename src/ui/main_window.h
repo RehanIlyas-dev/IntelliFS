@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QWidget>
+#include <QString>
 #include <string>
 
 #include "../commands/command_history.h"
