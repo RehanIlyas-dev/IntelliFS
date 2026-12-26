@@ -16,6 +16,7 @@
 #include "../symbolic_link.h"
 
 #include <string>
+#include <unordered_set>
 
 class FileSystem::Impl
 {
@@ -73,9 +74,10 @@ public:
         }
 
         std::string currentPath = *firstTarget;
-        int followedLinks = 0;
+        std::unordered_set<std::string> visitedLinks;
+        visitedLinks.insert(linkPath);
 
-        // Follow link-to-link relationships.
+        // Follow link-to-link relationships without revisiting a link.
         while (true)
         {
             const std::string *nextTarget = symbolicLinkTargets.find(currentPath);
@@ -85,10 +87,8 @@ public:
                 break;
             }
 
-            followedLinks++;
-
-            // Defensive protection if the graph becomes inconsistent.
-            if (followedLinks > symbolicLinkTargets.size())
+            // This is a final safety check if graph metadata is ever inconsistent.
+            if (!visitedLinks.insert(currentPath).second)
             {
                 return false;
             }
