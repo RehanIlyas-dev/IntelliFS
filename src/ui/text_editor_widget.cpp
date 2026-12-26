@@ -35,7 +35,7 @@ TextEditorWidget::TextEditorWidget(
 
     editor_->setObjectName("textEditor");
 
-    // Ctrl+Y is handled directly by TextEditorInput.
+    // RedoTextEdit handles Ctrl+Y and Ctrl+Shift+Z directly.
     topLayout->addWidget(filePathLabel_, 1);
     topLayout->addWidget(saveButton_);
 
