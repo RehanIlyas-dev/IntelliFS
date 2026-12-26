@@ -1,14 +1,58 @@
 #include "main_window.h"
 
+#include "../commands/copy_file_command.h"
+#include "../commands/create_file_command.h"
+#include "../commands/delete_file_command.h"
+#include "../commands/move_file_command.h"
+#include "../commands/rename_file_command.h"
 #include "../filesystem/file_system.h"
 #include "text_editor_widget.h"
 
 #include <QCloseEvent>
 #include <QHBoxLayout>
+#include <QInputDialog>
+#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPushButton>
+#include <QShortcut>
 #include <QVBoxLayout>
+
+#include <memory>
+
+namespace
+{
+bool splitFilePath(
+    const std::string &path,
+    std::string &directoryPath,
+    std::string &fileName,
+    std::string &extension)
+{
+    const std::size_t slash = path.find_last_of('/');
+    if (slash == std::string::npos || slash + 1 >= path.size())
+    {
+        return false;
+    }
+
+    const std::string fullName = path.substr(slash + 1);
+    const std::size_t dot = fullName.find_last_of('.');
+    if (dot == std::string::npos || dot == 0 || dot + 1 >= fullName.size())
+    {
+        return false;
+    }
+
+    directoryPath = path.substr(0, slash);
+    fileName = fullName.substr(0, dot);
+    extension = fullName.substr(dot);
+    return !directoryPath.empty();
+}
+
+QString askForText(QWidget *parent, const QString &title, const QString &label, bool *accepted)
+{
+    return QInputDialog::getText(parent, title, label, QLineEdit::Normal, QString(), accepted);
+}
+}
 
 MainWindow::MainWindow(FileSystem &fileSystem, QWidget *parent)
     : QWidget(parent),
@@ -19,27 +63,212 @@ MainWindow::MainWindow(FileSystem &fileSystem, QWidget *parent)
 {
     auto *layout = new QVBoxLayout(this);
     auto *pathRow = new QHBoxLayout();
+    auto *operationRow = new QHBoxLayout();
 
     pathRow->addWidget(new QLabel(tr("File path:"), this));
     pathRow->addWidget(filePathEdit_, 1);
 
     auto *openButton = new QPushButton(tr("Open Text Editor"), this);
+    auto *createButton = new QPushButton(tr("Create File"), this);
+    auto *deleteButton = new QPushButton(tr("Delete File"), this);
+    auto *renameButton = new QPushButton(tr("Rename File"), this);
+    auto *copyButton = new QPushButton(tr("Copy File"), this);
+    auto *moveButton = new QPushButton(tr("Move File"), this);
+    auto *undoButton = new QPushButton(tr("Undo (Ctrl+Z)"), this);
+    auto *redoButton = new QPushButton(tr("Redo (Ctrl+Y)"), this);
+
+    operationRow->addWidget(createButton);
+    operationRow->addWidget(deleteButton);
+    operationRow->addWidget(renameButton);
+    operationRow->addWidget(copyButton);
+    operationRow->addWidget(moveButton);
+    operationRow->addWidget(undoButton);
+    operationRow->addWidget(redoButton);
 
     layout->addLayout(pathRow);
     layout->addWidget(openButton);
+    layout->addLayout(operationRow);
     layout->addWidget(statusLabel_);
     layout->addStretch();
 
-    statusLabel_->setText(tr("Enter a .txt path and open the editor."));
+    statusLabel_->setText(tr("Choose a file path or an operation."));
 
-    connect(
-        openButton,
-        &QPushButton::clicked,
-        this,
-        [this]()
-        {
-            openEditor();
-        });
+    connect(openButton, &QPushButton::clicked, this, [this]() { openEditor(); });
+    connect(createButton, &QPushButton::clicked, this, [this]() { createFile(); });
+    connect(deleteButton, &QPushButton::clicked, this, [this]() { deleteFile(); });
+    connect(renameButton, &QPushButton::clicked, this, [this]() { renameFile(); });
+    connect(copyButton, &QPushButton::clicked, this, [this]() { copyFile(); });
+    connect(moveButton, &QPushButton::clicked, this, [this]() { moveFile(); });
+    connect(undoButton, &QPushButton::clicked, this, [this]() { undoOperation(); });
+    connect(redoButton, &QPushButton::clicked, this, [this]() { redoOperation(); });
+
+    auto *undoShortcut = new QShortcut(QKeySequence::Undo, this);
+    auto *redoShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_Y), this);
+    undoShortcut->setContext(Qt::WindowShortcut);
+    redoShortcut->setContext(Qt::WindowShortcut);
+
+    connect(undoShortcut, &QShortcut::activated, this, [this]() { undoOperation(); });
+    connect(redoShortcut, &QShortcut::activated, this, [this]() { redoOperation(); });
+}
+
+void MainWindow::showCommandResult(bool success, const QString &successMessage)
+{
+    statusLabel_->setText(
+        success ? successMessage : tr("Operation failed. Check the file path, name and available disk space."));
+}
+
+void MainWindow::createFile()
+{
+    bool accepted = false;
+    const QString pathText = askForText(
+        this, tr("Create File"), tr("Enter the new file path (example: /Root/Documents/new.txt):"), &accepted);
+    if (!accepted)
+    {
+        return;
+    }
+
+    std::string directoryPath;
+    std::string fileName;
+    std::string extension;
+    if (!splitFilePath(pathText.toStdString(), directoryPath, fileName, extension))
+    {
+        statusLabel_->setText(tr("Enter a valid file path with an extension."));
+        return;
+    }
+
+    const QString contentText = QInputDialog::getMultiLineText(
+        this, tr("Initial Content"), tr("Enter initial file content:"));
+    const auto command = std::make_shared<CreateFileCommand>(
+        fileSystem_, directoryPath, fileName, extension, contentText.toUtf8().toStdString());
+
+    showCommandResult(commandHistory_.executeCommand(command), tr("File created. You can undo this operation."));
+}
+
+void MainWindow::deleteFile()
+{
+    bool accepted = false;
+    const QString pathText = askForText(
+        this, tr("Delete File"), tr("Enter the file path to delete:"), &accepted);
+    if (!accepted)
+    {
+        return;
+    }
+
+    std::string directoryPath;
+    std::string fileName;
+    std::string extension;
+    if (!splitFilePath(pathText.toStdString(), directoryPath, fileName, extension))
+    {
+        statusLabel_->setText(tr("Enter a valid file path with an extension."));
+        return;
+    }
+
+    const auto command = std::make_shared<DeleteFileCommand>(
+        fileSystem_, directoryPath, fileName, extension);
+    showCommandResult(commandHistory_.executeCommand(command), tr("File deleted. You can undo this operation."));
+}
+
+void MainWindow::renameFile()
+{
+    bool accepted = false;
+    const QString pathText = askForText(
+        this, tr("Rename File"), tr("Enter the current file path:"), &accepted);
+    if (!accepted)
+    {
+        return;
+    }
+
+    std::string directoryPath;
+    std::string fileName;
+    std::string extension;
+    if (!splitFilePath(pathText.toStdString(), directoryPath, fileName, extension))
+    {
+        statusLabel_->setText(tr("Enter a valid current file path."));
+        return;
+    }
+
+    const QString newNameText = askForText(
+        this, tr("Rename File"), tr("Enter the new file name including extension:"), &accepted);
+    if (!accepted)
+    {
+        return;
+    }
+
+    std::string newDirectory;
+    std::string newName;
+    std::string newExtension;
+    if (!splitFilePath(directoryPath + "/" + newNameText.toStdString(),
+                       newDirectory, newName, newExtension))
+    {
+        statusLabel_->setText(tr("Enter a valid new file name with extension."));
+        return;
+    }
+
+    const auto command = std::make_shared<RenameFileCommand>(
+        fileSystem_, pathText.toStdString(), newName, newExtension);
+    showCommandResult(commandHistory_.executeCommand(command), tr("File renamed. You can undo this operation."));
+}
+
+void MainWindow::copyFile()
+{
+    bool accepted = false;
+    const QString sourceText = askForText(
+        this, tr("Copy File"), tr("Enter the source file path:"), &accepted);
+    if (!accepted)
+    {
+        return;
+    }
+
+    const QString destinationText = askForText(
+        this, tr("Copy File"), tr("Enter the destination directory path:"), &accepted);
+    if (!accepted)
+    {
+        return;
+    }
+
+    const QString newNameText = askForText(
+        this, tr("Copy File"), tr("New file name (optional; leave blank to keep the original):"), &accepted);
+    if (!accepted)
+    {
+        return;
+    }
+
+    const auto command = std::make_shared<CopyFileCommand>(
+        fileSystem_, sourceText.toStdString(), destinationText.toStdString(),
+        newNameText.toStdString());
+    showCommandResult(commandHistory_.executeCommand(command), tr("File copied. You can undo this operation."));
+}
+
+void MainWindow::moveFile()
+{
+    bool accepted = false;
+    const QString sourceText = askForText(
+        this, tr("Move File"), tr("Enter the source file path:"), &accepted);
+    if (!accepted)
+    {
+        return;
+    }
+
+    const QString destinationText = askForText(
+        this, tr("Move File"), tr("Enter the destination directory path:"), &accepted);
+    if (!accepted)
+    {
+        return;
+    }
+
+    const auto command = std::make_shared<MoveFileCommand>(
+        fileSystem_, sourceText.toStdString(), destinationText.toStdString());
+    showCommandResult(commandHistory_.executeCommand(command), tr("File moved. You can undo this operation."));
+}
+
+void MainWindow::undoOperation()
+{
+    showCommandResult(commandHistory_.undo(), tr("Undo successful."));
+}
+
+void MainWindow::redoOperation()
+{
+    showCommandResult(commandHistory_.redo(), tr("Redo successful."));
 }
 
 void MainWindow::openEditor()
