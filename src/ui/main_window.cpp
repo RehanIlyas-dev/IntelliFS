@@ -7,8 +7,11 @@
 #include "../commands/rename_file_command.h"
 #include "../filesystem/file_system.h"
 #include "text_editor_widget.h"
+#include "redo_text_edit.h"
 
 #include <QCloseEvent>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QKeySequence>
@@ -148,14 +151,38 @@ void MainWindow::createFile()
         return;
     }
 
-    bool contentAccepted = false;
-    const QString contentText = QInputDialog::getMultiLineText(
-        this, tr("Initial Content"), tr("Enter initial file content:"),
-        QString(), &contentAccepted);
-    if (!contentAccepted)
+    // Use the same redo-capable text input as the normal text editor.
+    QDialog contentDialog(this);
+    contentDialog.setWindowTitle(tr("Initial Content"));
+    contentDialog.setMinimumSize(550, 400);
+
+    auto *contentLayout = new QVBoxLayout(&contentDialog);
+    contentLayout->addWidget(
+        new QLabel(tr("Enter initial file content:"), &contentDialog));
+
+    auto *contentEditor = new RedoTextEdit(&contentDialog);
+    contentEditor->setObjectName("createFileContentEditor");
+    contentEditor->setPlaceholderText(tr("Type the initial file content here..."));
+    contentLayout->addWidget(contentEditor, 1);
+
+    auto *contentButtons = new QDialogButtonBox(
+        QDialogButtonBox::Ok | QDialogButtonBox::Cancel,
+        &contentDialog);
+    contentLayout->addWidget(contentButtons);
+
+    connect(contentButtons, &QDialogButtonBox::accepted,
+            &contentDialog, &QDialog::accept);
+    connect(contentButtons, &QDialogButtonBox::rejected,
+            &contentDialog, &QDialog::reject);
+
+    contentEditor->setFocus();
+
+    if (contentDialog.exec() != QDialog::Accepted)
     {
         return;
     }
+
+    const QString contentText = contentEditor->toPlainText();
 
     const auto command = std::make_shared<CreateFileCommand>(
         fileSystem_, directoryPath, fileName, extension, contentText.toUtf8().toStdString());
