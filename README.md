@@ -25,19 +25,20 @@ The long-term feature set includes file and folder operations, block storage, se
 
 ## Current Status
 
-Status is current as of 25 December 2026. `main` contains milestones through M3.1. Later work lives on `rehan` and `feature/M4.2-command-pattern` until it is merged.
+Status is current as of 26 December 2026. `main` contains milestones through M3.1. Later work lives on `rehan`, `feature/M4.2-command-pattern` and `feature/M5.1-symbolic-links` until it is merged.
 
-| Milestone | Deliverable                                                                       | Status                                                                |
-| --------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| M1.1      | Qt6 and CMake setup, `.gitignore`, Git workflow                                 | Complete, merged                                                      |
-| M1.2      | Array, Linked List, N-ary Tree with tests                                         | Complete, merged                                                      |
-| M2.1      | All seven data structures with tests                                              | Complete, merged                                                      |
-| M2.2      | `FileSystem` facade with PIMPL, block manager, file index, directory file lists | Complete, merged                                                      |
-| M3.1      | Path resolution, file and directory CRUD, rename, copy, move, block storage tests | Complete, merged                                                      |
-| M3.2      | BFS name and extension search, recursive listing                                  | Implemented on working branch, pending merge                          |
-| M4.1      | Qt text editor for `.txt` files, UTF-8 content, block-backed read and write     | Implemented on working branch, pending merge                          |
-| M4.2      | Command classes with execute and undo                                             | Partial: five commands and tests exist; undo and redo UI is not wired |
-| M5 to M9  | Links, recycle bin, full UI, persistence, integration, documentation              | Not started                                                           |
+| Milestone  | Deliverable                                                                       | Status                                                                |
+| ---------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| M1.1       | Qt6 and CMake setup, `.gitignore`, Git workflow                                 | Complete, merged                                                      |
+| M1.2       | Array, Linked List, N-ary Tree with tests                                         | Complete, merged                                                      |
+| M2.1       | All seven data structures with tests                                              | Complete, merged                                                      |
+| M2.2       | `FileSystem` facade with PIMPL, block manager, file index, directory file lists | Complete, merged                                                      |
+| M3.1       | Path resolution, file and directory CRUD, rename, copy, move, block storage tests | Complete, merged                                                      |
+| M3.2       | BFS name and extension search, recursive listing                                  | Implemented on working branch, pending merge                          |
+| M4.1       | Qt text editor for `.txt` files, UTF-8 content, block-backed read and write     | Implemented on working branch, pending merge                          |
+| M4.2       | Command classes with execute and undo                                             | Partial: five commands and tests exist; undo and redo UI is not wired |
+| M5.1       | Symbolic links with DFS cycle detection and link-aware operations                 | Implemented on `feature/M5.1-symbolic-links`, pending merge         |
+| M5.2 to M9 | Recycle bin, full UI, persistence, integration, documentation                     | Not started                                                           |
 
 ## Architecture
 
@@ -46,10 +47,11 @@ Custom data structures (src/core)
     Array, LinkedList, HashMap, Stack, Queue, Graph, NaryTree
                 |
 Filesystem components (src/filesystem)
-    BlockManager, FileIndex, PathResolver, FileSearchResult
+    BlockManager, FileIndex, PathResolver, FileSearchResult, SymbolicLink
                 |
 FileSystem facade (src/filesystem/file_system*.cpp)
-    PIMPL, CRUD, search, path resolution, block-backed content access
+    PIMPL, CRUD, search, path resolution, block-backed content access,
+    symbolic links with Graph cycle detection
                 |
 Commands (src/commands)
     Command interface, create / delete / rename / copy / move commands
@@ -58,14 +60,15 @@ Qt UI (src/ui)
     MainWindow, TextEditorWidget
 ```
 
-`FileSystem` hides its implementation behind a `std::unique_ptr<Impl>` (PIMPL). `Impl` owns a `BlockManager`, a `NaryTree` and a `FileIndex`. `BlockManager` is the authority for file content. `FileNode.content` is a synchronized cache refreshed on read and write.
+`FileSystem` hides its implementation behind a `std::unique_ptr<Impl>` (PIMPL). `Impl` owns a `BlockManager`, a `NaryTree`, a `FileIndex` and a `Graph` for symbolic link cycle detection. `BlockManager` is the authority for file content. `FileNode.content` is a synchronized cache refreshed on read and write.
 
 ### Implemented Components
 
-- **Core structures:** `array.h`, `linked_list.h`, `hash_map.h` with separate chaining and rehash, `stack.h`, `queue.h`, `graph.h` with adjacency lists and BFS, `nary_tree.h`.
+- **Core structures:** `array.h`, `linked_list.h`, `hash_map.h` with separate chaining and rehash, `stack.h`, `queue.h`, `graph.h` with adjacency lists, BFS and DFS cycle detection, `nary_tree.h`.
 - **Virtual disk:** `block_manager.h` uses 64-byte blocks. Writes reuse existing blocks when content fits, extend the contiguous run when possible, and relocate to another free run before releasing old blocks. Failed growth leaves the original file untouched.
 - **Indexing and paths:** `file_index.h` maps canonical paths to `FileNode*` using `HashMap`. `path_resolver.h` handles absolute and relative paths, `.`, `..`, repeated slashes and an optional `Root` prefix.
 - **FileSystem API:** create, delete, rename, copy and move for files and directories; directory listing; BFS search by name and extension; recursive listing; block-backed `readFileContent` and `writeFileContent`.
+- **Symbolic links:** `symbolic_link.h` and `file_system_symbolic_link.cpp` support file links, directory links and link chains. `Graph` detects cycles before an edge is added. Reading and writing through a link operates on the target's blocks. Directory operations on subtrees containing links are rejected.
 - **Command pattern:** `command.h` declares `execute()` and `undo()`. Concrete commands store the state required to reverse their own operation. Five file commands are implemented and tested.
 - **Qt interface:** `MainWindow` keeps the main `IntelliFS` window with a path field and an "Open Text Editor" button. `TextEditorWidget` edits `.txt` files in UTF-8, has a Save button, and prompts Save, Discard or Cancel when closed with unsaved changes.
 
@@ -91,7 +94,7 @@ The application opens the `IntelliFS` main window. The default file path is `/Ro
 
 ## Testing
 
-CMake builds two static libraries (`intellifs_filesystem` and `intellifs_commands`), the GUI target and 21 test executables. Run the full suite with:
+CMake builds two static libraries (`intellifs_filesystem` and `intellifs_commands`), the GUI target and 22 test executables. Run the full suite with:
 
 ```bash
 ctest --test-dir build --output-on-failure
@@ -101,6 +104,7 @@ To run one test directly:
 
 ```bash
 ./build/test_file_system
+./build/test_symbolic_links
 ./build/test_create_file_command
 ```
 
@@ -112,7 +116,7 @@ Each test program has its own `main()` and uses `assert`. A passing test exits w
 src/
   core/          custom data structures
   filesystem/    blocks, file nodes, directories, index, path resolver,
-                 FileSystem facade, search, internal Impl header
+                 FileSystem facade, search, symbolic links, internal Impl header
   commands/      Command interface and concrete file commands
   ui/            MainWindow and TextEditorWidget
   main.cpp       application entry point
@@ -127,12 +131,6 @@ build/           generated CMake output, ignored by Git
 - Only file operations have command classes. Directory operations do not.
 - The UI has no file chooser, file browser, context menus or Ctrl+S shortcut.
 - Search is BFS over the directory tree, using `FileIndex` only to verify consistency. Name search is substring-based and case-insensitive for ASCII.
-- Symbolic links, cycle detection, recycle bin, sorting and save/load are not implemented.
-
-## Git Workflow
-
-- `main`: stable code, updated through pull requests.
-- `rehan`, `azlan`: personal branches for each team member.
-- `feature/M<id>-<name>`: one branch per milestone task.
-
-Shared files such as `CMakeLists.txt` and `src/main.cpp` require both partners to agree before a merge.
+- Symbolic links exist in the backend, but the UI has no controls to create or browse them.
+- Directory rename, move and copy are blocked when the subtree contains symbolic links. Deleting such a directory is supported and cleans up its link graph edges.
+- Recycle bin, sorting and save/load are not implemented.

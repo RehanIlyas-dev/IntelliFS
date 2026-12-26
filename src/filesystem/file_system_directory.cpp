@@ -24,6 +24,24 @@ Directory *FileSystem::createDirectory(const std::string &parentPath, const std:
         return nullptr;
     }
 
+    const std::string newDirectoryPath = impl_->getDirectoryPath(parent) + "/" + directoryName;
+
+    if (impl_->symbolicLinkTargets.contains(newDirectoryPath))
+    {
+        return nullptr;
+    }
+
+    if (parent->symbolicLinks != nullptr)
+    {
+        for (int i = 0; i < parent->symbolicLinks->size(); i++)
+        {
+            if (parent->symbolicLinks->get(i).name == directoryName)
+            {
+                return nullptr;
+            }
+        }
+    }
+
     // Prevent duplicate directory names
     Directory *current = parent->firstChild;
 
@@ -54,11 +72,21 @@ bool FileSystem::renameDirectory(const std::string &directoryPath, const std::st
         return false;
     }
 
+    if (impl_->isSymbolicLinkPath(directoryPath))
+    {
+        return false;
+    }
+
     Directory *directory = impl_->resolveDirectory(directoryPath);
     Directory *root = impl_->directoryTree.getRoot();
 
     // The root directory cannot be renamed
     if (directory == nullptr || directory == root)
+    {
+        return false;
+    }
+
+    if (impl_->hasSymbolicLinksInSubtree(directory))
     {
         return false;
     }
@@ -99,6 +127,11 @@ bool FileSystem::renameDirectory(const std::string &directoryPath, const std::st
     std::vector<FilePathChange> changes;
 
     const std::string newDirectoryPath = impl_->getDirectoryPath(parent) + "/" + newName;
+
+    if (impl_->symbolicLinkTargets.contains(newDirectoryPath))
+    {
+        return false;
+    }
 
     std::string replacementName = newName;
 
@@ -261,11 +294,28 @@ Directory *FileSystem::copyDirectory(const std::string &sourceDirectoryPath, con
         return nullptr;
     }
 
+    if (impl_->isSymbolicLinkPath(sourceDirectoryPath))
+    {
+        return nullptr;
+    }
+
     // Resolve source and destination
     Directory *source = impl_->resolveDirectory(sourceDirectoryPath);
     Directory *destinationParent = impl_->resolveDirectory(destinationParentPath);
 
     if (source == nullptr || destinationParent == nullptr)
+    {
+        return nullptr;
+    }
+
+    if (impl_->hasSymbolicLinksInSubtree(source))
+    {
+        return nullptr;
+    }
+
+    const std::string destinationPath = impl_->getDirectoryPath(destinationParent) + "/" + newName;
+
+    if (impl_->symbolicLinkTargets.contains(destinationPath))
     {
         return nullptr;
     }
@@ -363,6 +413,11 @@ Directory *FileSystem::copyDirectory(const std::string &sourceDirectoryPath, con
 // Delete a directory and all its contents
 bool FileSystem::deleteDirectory(const std::string &directoryPath)
 {
+    if (impl_->isSymbolicLinkPath(directoryPath))
+    {
+        return false;
+    }
+
     Directory *directory = impl_->resolveDirectory(directoryPath);
 
     if (directory == nullptr || directory == impl_->directoryTree.getRoot())
@@ -379,6 +434,11 @@ bool FileSystem::deleteDirectory(const std::string &directoryPath)
 
 bool FileSystem::moveDirectory(const std::string &sourceDirectoryPath, const std::string &destinationParentPath)
 {
+    if (impl_->isSymbolicLinkPath(sourceDirectoryPath))
+    {
+        return false;
+    }
+
     // Resolve source and destination
     Directory *source = impl_->resolveDirectory(sourceDirectoryPath);
 
@@ -387,6 +447,11 @@ bool FileSystem::moveDirectory(const std::string &sourceDirectoryPath, const std
     Directory *root = impl_->directoryTree.getRoot();
 
     if (source == nullptr || destinationParent == nullptr || source == root || source->parent == nullptr)
+    {
+        return false;
+    }
+
+    if (impl_->hasSymbolicLinksInSubtree(source))
     {
         return false;
     }
@@ -429,6 +494,11 @@ bool FileSystem::moveDirectory(const std::string &sourceDirectoryPath, const std
     const std::string oldRootPath = impl_->getDirectoryPath(source);
 
     const std::string newRootPath = impl_->getDirectoryPath(destinationParent) + "/" + source->name;
+
+    if (impl_->symbolicLinkTargets.contains(newRootPath))
+    {
+        return false;
+    }
 
     // Collect every file and its old/new index paths
     auto collectFiles = [&](auto &&self, Directory *current, const std::string &oldPath, const std::string &newPath) -> bool
