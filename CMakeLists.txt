@@ -136,3 +136,18 @@ add_test(
   NAME text_editor_backend
   COMMAND test_text_editor_backend
 )
+
+add_executable(
+  test_command_history
+  tests/test_command_history.cpp
+)
+
+target_link_libraries(
+  test_command_history
+  PRIVATE intellifs_commands
+)
+
+add_test(
+  NAME command_history
+  COMMAND test_command_history
+)
