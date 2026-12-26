@@ -76,6 +76,8 @@ MainWindow::MainWindow(FileSystem &fileSystem, QWidget *parent)
     auto *renameButton = new QPushButton(tr("Rename File"), this);
     auto *copyButton = new QPushButton(tr("Copy File"), this);
     auto *moveButton = new QPushButton(tr("Move File"), this);
+    auto *createLinkButton = new QPushButton(tr("Create Symbolic Link"), this);
+    auto *deleteLinkButton = new QPushButton(tr("Delete Symbolic Link"), this);
     auto *undoButton = new QPushButton(tr("Undo (Ctrl+Z)"), this);
     auto *redoButton = new QPushButton(tr("Redo (Ctrl+Y)"), this);
 
@@ -84,6 +86,8 @@ MainWindow::MainWindow(FileSystem &fileSystem, QWidget *parent)
     operationRow->addWidget(renameButton);
     operationRow->addWidget(copyButton);
     operationRow->addWidget(moveButton);
+    operationRow->addWidget(createLinkButton);
+    operationRow->addWidget(deleteLinkButton);
     operationRow->addWidget(undoButton);
     operationRow->addWidget(redoButton);
 
@@ -101,6 +105,8 @@ MainWindow::MainWindow(FileSystem &fileSystem, QWidget *parent)
     connect(renameButton, &QPushButton::clicked, this, [this]() { renameFile(); });
     connect(copyButton, &QPushButton::clicked, this, [this]() { copyFile(); });
     connect(moveButton, &QPushButton::clicked, this, [this]() { moveFile(); });
+    connect(createLinkButton, &QPushButton::clicked, this, [this]() { createSymbolicLink(); });
+    connect(deleteLinkButton, &QPushButton::clicked, this, [this]() { deleteSymbolicLink(); });
     connect(undoButton, &QPushButton::clicked, this, [this]() { undoOperation(); });
     connect(redoButton, &QPushButton::clicked, this, [this]() { redoOperation(); });
 
@@ -306,6 +312,69 @@ void MainWindow::moveFile()
     const auto command = std::make_shared<MoveFileCommand>(
         fileSystem_, sourceText.toStdString(), destinationText.toStdString());
     showCommandResult(commandHistory_.executeCommand(command), tr("File moved. You can undo this operation."));
+}
+
+void MainWindow::createSymbolicLink()
+{
+    bool accepted = false;
+
+    const QString directoryText = askForText(
+        this, tr("Create Symbolic Link"),
+        tr("Enter the directory where the link should be created:"), &accepted);
+    if (!accepted)
+    {
+        return;
+    }
+
+    const QString linkNameText = askForText(
+        this, tr("Create Symbolic Link"),
+        tr("Enter the new symbolic link name:"), &accepted);
+    if (!accepted)
+    {
+        return;
+    }
+
+    const QString targetText = askForText(
+        this, tr("Create Symbolic Link"),
+        tr("Enter the target file or directory path:"), &accepted);
+    if (!accepted)
+    {
+        return;
+    }
+
+    if (fileSystem_.createSymbolicLink(
+            directoryText.toStdString(),
+            linkNameText.toStdString(),
+            targetText.toStdString()))
+    {
+        statusLabel_->setText(tr("Symbolic link created. Cycles are rejected automatically."));
+    }
+    else
+    {
+        statusLabel_->setText(
+            tr("Could not create symbolic link. Check the paths and name; links that create a cycle are rejected."));
+    }
+}
+
+void MainWindow::deleteSymbolicLink()
+{
+    bool accepted = false;
+    const QString linkPathText = askForText(
+        this, tr("Delete Symbolic Link"),
+        tr("Enter the full symbolic link path to delete:"), &accepted);
+    if (!accepted)
+    {
+        return;
+    }
+
+    if (fileSystem_.deleteSymbolicLink(linkPathText.toStdString()))
+    {
+        statusLabel_->setText(tr("Symbolic link deleted. Its target was not deleted."));
+    }
+    else
+    {
+        statusLabel_->setText(tr("Could not delete symbolic link. Check that the link path exists."));
+    }
 }
 
 void MainWindow::undoOperation()
