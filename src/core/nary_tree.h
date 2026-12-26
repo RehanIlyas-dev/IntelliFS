@@ -3,6 +3,7 @@
 #include <string>
 #include "../filesystem/file_node.h"
 #include "../filesystem/directory.h"
+#include "../filesystem/symbolic_link.h"
 #include "linked_list.h"
 
 class NaryTree
@@ -97,6 +98,7 @@ private:
         }
 
         delete current->files;
+        delete current->symbolicLinks;
 
         delete current;
     }

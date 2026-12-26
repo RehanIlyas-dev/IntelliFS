@@ -29,6 +29,11 @@ bool FileSystem::renameFile(const std::string &filePath, const std::string &newN
 
     const std::string newCanonicalPath = directoryPath + "/" + newName + newExtension;
 
+    if (impl_->symbolicLinkTargets.contains(newCanonicalPath))
+    {
+        return false;
+    }
+
     std::string renamedName = newName;
     std::string renamedExtension = newExtension;
 
@@ -180,13 +185,26 @@ FileNode *FileSystem::copyFile(const std::string &sourceFilePath, const std::str
     // Build and check the destination index key
     const std::string destinationFilePath = impl_->getDirectoryPath(destinationDirectory) + "/" + copyName + sourceFile->extension;
 
+    if (impl_->symbolicLinkTargets.contains(destinationFilePath))
+    {
+        return nullptr;
+    }
+
     if (impl_->fileIndex.contains(destinationFilePath))
     {
         return nullptr;
     }
 
+    // Read the authoritative content from the virtual disk before copying
+    std::string sourceContent;
+
+    if (!readFileContent(sourceCanonicalPath, sourceContent))
+    {
+        return nullptr;
+    }
+
     // Create a completely independent file with newly allocated blocks
-    return createFile(destinationDirectoryPath, copyName, sourceFile->extension, sourceFile->content);
+    return createFile(destinationDirectoryPath, copyName, sourceFile->extension, sourceContent);
 }
 
 // Delete a file
@@ -296,6 +314,11 @@ bool FileSystem::moveFile(const std::string &sourceFilePath, const std::string &
 
     const std::string newCanonicalPath = impl_->getDirectoryPath(destinationDirectory) + "/" + fileName;
 
+    if (impl_->symbolicLinkTargets.contains(newCanonicalPath))
+    {
+        return false;
+    }
+
     if (impl_->fileIndex.contains(newCanonicalPath))
     {
         return false;
@@ -401,6 +424,11 @@ FileNode *FileSystem::createFile(
 
     const std::string filePath = canonicalFilePath + extension;
 
+    if (impl_->symbolicLinkTargets.contains(filePath))
+    {
+        return nullptr;
+    }
+
     if (impl_->fileIndex.contains(filePath))
     {
         return nullptr;
@@ -460,4 +488,152 @@ const LinkedList<FileNode> *FileSystem::listFiles(
     }
 
     return directory->files;
+}
+
+bool FileSystem::readFileContent(const std::string &filePath, std::string &content) const
+{
+    Directory *directory = nullptr;
+    std::string entryName;
+
+    if (!impl_->resolveFilePath(filePath, directory, entryName))
+    {
+        return false;
+    }
+
+    if (directory == nullptr)
+    {
+        return false;
+    }
+
+    const std::string canonicalFilePath = impl_->getDirectoryPath(directory) + "/" + entryName;
+
+    std::string actualFilePath = canonicalFilePath;
+
+    if (impl_->symbolicLinkTargets.contains(canonicalFilePath))
+    {
+        if (!impl_->resolveSymbolicLinkTarget(canonicalFilePath, actualFilePath))
+        {
+            return false;
+        }
+
+        if (!impl_->resolveFilePath(actualFilePath, directory, entryName))
+        {
+            return false;
+        }
+    }
+
+    if (directory == nullptr || directory->files == nullptr)
+    {
+        return false;
+    }
+
+    const FileIndex &index = impl_->fileIndex;
+    const FileNode *indexedFile = index.find(actualFilePath);
+
+    if (indexedFile == nullptr)
+    {
+        return false;
+    }
+
+    for (int i = 0; i < directory->files->size(); i++)
+    {
+        FileNode &file = directory->files->get(i);
+
+        if (file.name + file.extension != entryName)
+        {
+            continue;
+        }
+
+        if (&file != indexedFile)
+        {
+            return false;
+        }
+
+        std::string diskContent;
+
+        if (!impl_->blockManager.readBlocks(
+                file.firstBlock, file.blockCount, diskContent))
+        {
+            return false;
+        }
+
+        content = diskContent;
+        file.content = diskContent;
+        return true;
+    }
+
+    return false;
+}
+
+bool FileSystem::writeFileContent(const std::string &filePath, const std::string &content)
+{
+    Directory *directory = nullptr;
+    std::string entryName;
+
+    if (!impl_->resolveFilePath(filePath, directory, entryName))
+    {
+        return false;
+    }
+
+    if (directory == nullptr)
+    {
+        return false;
+    }
+
+    const std::string canonicalFilePath = impl_->getDirectoryPath(directory) + "/" + entryName;
+
+    std::string actualFilePath = canonicalFilePath;
+
+    if (impl_->symbolicLinkTargets.contains(canonicalFilePath))
+    {
+        if (!impl_->resolveSymbolicLinkTarget(canonicalFilePath, actualFilePath))
+        {
+            return false;
+        }
+
+        if (!impl_->resolveFilePath(actualFilePath, directory, entryName))
+        {
+            return false;
+        }
+    }
+
+    if (directory == nullptr || directory->files == nullptr)
+    {
+        return false;
+    }
+
+    FileNode *indexedFile = impl_->fileIndex.find(actualFilePath);
+
+    if (indexedFile == nullptr)
+    {
+        return false;
+    }
+
+    for (int i = 0; i < directory->files->size(); i++)
+    {
+        FileNode &file = directory->files->get(i);
+
+        if (file.name + file.extension != entryName)
+        {
+            continue;
+        }
+
+        if (&file != indexedFile)
+        {
+            return false;
+        }
+
+        if (!impl_->blockManager.writeBlocks(
+                file.firstBlock, file.blockCount, content))
+        {
+            return false;
+        }
+
+        file.content = content;
+        file.size = static_cast<int>(content.length());
+
+        return true;
+    }
+
+    return false;
 }

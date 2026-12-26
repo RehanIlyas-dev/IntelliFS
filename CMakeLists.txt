@@ -16,11 +16,33 @@ add_library(intellifs_filesystem STATIC
   src/filesystem/file_system.cpp
   src/filesystem/file_system_file.cpp
   src/filesystem/file_system_directory.cpp
+  src/filesystem/file_system_search.cpp
+  src/filesystem/file_system_symbolic_link.cpp
 )
 
-add_executable(IntelliFS src/main.cpp)
+add_library(intellifs_commands STATIC
+  src/commands/rename_file_command.cpp
+  src/commands/create_file_command.cpp
+  src/commands/delete_file_command.cpp
+  src/commands/move_file_command.cpp
+  src/commands/copy_file_command.cpp
+)
 
-target_link_libraries(IntelliFS PRIVATE Qt6::Widgets intellifs_filesystem)
+target_link_libraries(intellifs_commands
+  PUBLIC intellifs_filesystem
+)
+
+add_executable(IntelliFS
+  src/main.cpp
+  src/ui/main_window.h
+  src/ui/main_window.cpp
+  src/ui/text_editor_widget.h
+  src/ui/text_editor_widget.cpp
+)
+
+target_link_libraries(IntelliFS
+  PRIVATE Qt6::Widgets intellifs_filesystem intellifs_commands
+)
 
 enable_testing()
 
@@ -39,11 +61,46 @@ add_executable(test_path_resolver tests/test_path_resolver.cpp)
 add_executable(test_copy_file tests/test_copy_file.cpp)
 add_executable(test_copy_directory tests/test_copy_directory.cpp)
 add_executable(test_move_operations tests/test_move_operations.cpp)
+add_executable(test_file_system_search tests/test_file_system_search.cpp)
+
+add_executable(
+  test_rename_file_command
+  tests/test_rename_file_command.cpp
+)
+
+add_executable(
+  test_create_file_command
+  tests/test_create_file_command.cpp
+)
+
+add_executable(
+  test_delete_file_command
+  tests/test_delete_file_command.cpp
+)
+
+add_executable(
+  test_move_file_command
+  tests/test_move_file_command.cpp
+)
+
+add_executable(
+  test_copy_file_command
+  tests/test_copy_file_command.cpp
+)
 
 target_link_libraries(test_file_system PRIVATE intellifs_filesystem)
 target_link_libraries(test_copy_file PRIVATE intellifs_filesystem)
 target_link_libraries(test_copy_directory PRIVATE intellifs_filesystem)
 target_link_libraries(test_move_operations PRIVATE intellifs_filesystem)
+target_link_libraries(test_file_system_search PRIVATE intellifs_filesystem)
+add_executable(test_symbolic_links tests/test_symbolic_links.cpp)
+target_link_libraries(test_symbolic_links PRIVATE intellifs_filesystem)
+
+target_link_libraries(test_rename_file_command PRIVATE intellifs_commands)
+target_link_libraries(test_create_file_command PRIVATE intellifs_commands)
+target_link_libraries(test_delete_file_command PRIVATE intellifs_commands)
+target_link_libraries(test_move_file_command PRIVATE intellifs_commands)
+target_link_libraries(test_copy_file_command PRIVATE intellifs_commands)
 
 add_test(NAME array COMMAND test_array)
 add_test(NAME linked_list COMMAND test_linked_list)
@@ -60,3 +117,42 @@ add_test(NAME path_resolver COMMAND test_path_resolver)
 add_test(NAME copy_file COMMAND test_copy_file)
 add_test(NAME copy_directory COMMAND test_copy_directory)
 add_test(NAME move_operations COMMAND test_move_operations)
+add_test(NAME file_system_search COMMAND test_file_system_search)
+
+add_test(NAME rename_file_command COMMAND test_rename_file_command)
+add_test(NAME create_file_command COMMAND test_create_file_command)
+add_test(NAME delete_file_command COMMAND test_delete_file_command)
+add_test(NAME move_file_command COMMAND test_move_file_command)
+add_test(NAME copy_file_command COMMAND test_copy_file_command)
+
+add_executable(
+  test_text_editor_backend
+  tests/test_text_editor_backend.cpp
+)
+
+target_link_libraries(
+  test_text_editor_backend
+  PRIVATE intellifs_filesystem
+)
+
+add_test(
+  NAME text_editor_backend
+  COMMAND test_text_editor_backend
+)
+
+add_executable(
+  test_command_history
+  tests/test_command_history.cpp
+)
+
+target_link_libraries(
+  test_command_history
+  PRIVATE intellifs_commands
+)
+
+add_test(
+  NAME command_history
+  COMMAND test_command_history
+)
+
+add_test(NAME symbolic_links COMMAND test_symbolic_links)

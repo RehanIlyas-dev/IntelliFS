@@ -55,14 +55,44 @@ bool FileSystem::indexFile(const std::string &path, FileNode *file)
 
 FileNode *FileSystem::findFile(const std::string &path)
 {
-    return impl_->fileIndex.find(impl_->normalizeFilePath(path));
+    std::string canonicalPath = impl_->normalizeFilePath(path);
+
+    // Follow a final symbolic-link entry.
+    if (impl_->symbolicLinkTargets.contains(canonicalPath))
+    {
+        std::string resolvedPath;
+
+        if (!impl_->resolveSymbolicLinkTarget(canonicalPath, resolvedPath))
+        {
+            return nullptr;
+        }
+
+        canonicalPath = resolvedPath;
+    }
+
+    return impl_->fileIndex.find(canonicalPath);
 }
 
 const FileNode *FileSystem::findFile(const std::string &path) const
 {
-    return impl_->fileIndex.find(impl_->normalizeFilePath(path));
-}
+    std::string canonicalPath = impl_->normalizeFilePath(path);
 
+    if (impl_->symbolicLinkTargets.contains(canonicalPath))
+    {
+        std::string resolvedPath;
+
+        if (!impl_->resolveSymbolicLinkTarget(
+                canonicalPath,
+                resolvedPath))
+        {
+            return nullptr;
+        }
+
+        canonicalPath = resolvedPath;
+    }
+
+    return impl_->fileIndex.find(canonicalPath);
+}
 bool FileSystem::removeFileIndex(const std::string &path)
 {
     return impl_->fileIndex.remove(impl_->normalizeFilePath(path));
