@@ -3,6 +3,8 @@
 #include <QWidget>
 #include <string>
 
+#include "../commands/command_history.h"
+
 class FileSystem;
 class QCloseEvent;
 class QLabel;
@@ -20,8 +22,17 @@ protected:
 
 private:
     void openEditor();
+    void createFile();
+    void deleteFile();
+    void renameFile();
+    void copyFile();
+    void moveFile();
+    void undoOperation();
+    void redoOperation();
+    void showCommandResult(bool success, const QString &successMessage);
 
     FileSystem &fileSystem_;
+    CommandHistory commandHistory_;
     QLineEdit *filePathEdit_;
     QLabel *statusLabel_;
     TextEditorWidget *editor_;
