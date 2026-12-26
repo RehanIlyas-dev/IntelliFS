@@ -28,6 +28,8 @@ private:
     void renameFile();
     void copyFile();
     void moveFile();
+    void createSymbolicLink();
+    void deleteSymbolicLink();
     void undoOperation();
     void redoOperation();
     void showCommandResult(bool success, const QString &successMessage);
