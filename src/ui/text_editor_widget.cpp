@@ -10,6 +10,8 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QKeySequence>
+#include <QShortcut>
 #include <QVBoxLayout>
 
 #include <cctype>
@@ -33,6 +35,15 @@ TextEditorWidget::TextEditorWidget(
     auto *topLayout = new QHBoxLayout();
 
     editor_->setObjectName("textEditor");
+
+    // Text editing has its own undo and redo history.
+    auto *redoShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_Y), this);
+    redoShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(redoShortcut, &QShortcut::activated, editor_, &QPlainTextEdit::redo);
+
+    auto *standardRedoShortcut = new QShortcut(QKeySequence::Redo, this);
+    standardRedoShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(standardRedoShortcut, &QShortcut::activated, editor_, &QPlainTextEdit::redo);
 
     topLayout->addWidget(filePathLabel_, 1);
     topLayout->addWidget(saveButton_);
