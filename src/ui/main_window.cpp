@@ -14,7 +14,6 @@
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMessageBox>
 #include <QPushButton>
 #include <QShortcut>
 #include <QVBoxLayout>
@@ -136,8 +135,15 @@ void MainWindow::createFile()
         return;
     }
 
+    bool contentAccepted = false;
     const QString contentText = QInputDialog::getMultiLineText(
-        this, tr("Initial Content"), tr("Enter initial file content:"));
+        this, tr("Initial Content"), tr("Enter initial file content:"),
+        QString(), &contentAccepted);
+    if (!contentAccepted)
+    {
+        return;
+    }
+
     const auto command = std::make_shared<CreateFileCommand>(
         fileSystem_, directoryPath, fileName, extension, contentText.toUtf8().toStdString());
 
@@ -198,7 +204,8 @@ void MainWindow::renameFile()
     std::string newName;
     std::string newExtension;
     if (!splitFilePath(directoryPath + "/" + newNameText.toStdString(),
-                       newDirectory, newName, newExtension))
+                       newDirectory, newName, newExtension) ||
+        newDirectory != directoryPath)
     {
         statusLabel_->setText(tr("Enter a valid new file name with extension."));
         return;
