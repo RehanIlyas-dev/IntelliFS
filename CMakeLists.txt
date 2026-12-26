@@ -124,7 +124,6 @@ add_test(NAME create_file_command COMMAND test_create_file_command)
 add_test(NAME delete_file_command COMMAND test_delete_file_command)
 add_test(NAME move_file_command COMMAND test_move_file_command)
 add_test(NAME copy_file_command COMMAND test_copy_file_command)
-<<<<<<< HEAD
 
 add_executable(
   test_text_editor_backend
@@ -155,6 +154,5 @@ add_test(
   NAME command_history
   COMMAND test_command_history
 )
-=======
+
 add_test(NAME symbolic_links COMMAND test_symbolic_links)
->>>>>>> origin/feature/M5.1-symbolic-links
