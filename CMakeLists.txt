@@ -17,6 +17,7 @@ add_library(intellifs_filesystem STATIC
   src/filesystem/file_system_file.cpp
   src/filesystem/file_system_directory.cpp
   src/filesystem/file_system_search.cpp
+  src/filesystem/file_system_symbolic_link.cpp
 )
 
 add_library(intellifs_commands STATIC
@@ -92,6 +93,8 @@ target_link_libraries(test_copy_file PRIVATE intellifs_filesystem)
 target_link_libraries(test_copy_directory PRIVATE intellifs_filesystem)
 target_link_libraries(test_move_operations PRIVATE intellifs_filesystem)
 target_link_libraries(test_file_system_search PRIVATE intellifs_filesystem)
+add_executable(test_symbolic_links tests/test_symbolic_links.cpp)
+target_link_libraries(test_symbolic_links PRIVATE intellifs_filesystem)
 
 target_link_libraries(test_rename_file_command PRIVATE intellifs_commands)
 target_link_libraries(test_create_file_command PRIVATE intellifs_commands)
@@ -121,3 +124,4 @@ add_test(NAME create_file_command COMMAND test_create_file_command)
 add_test(NAME delete_file_command COMMAND test_delete_file_command)
 add_test(NAME move_file_command COMMAND test_move_file_command)
 add_test(NAME copy_file_command COMMAND test_copy_file_command)
+add_test(NAME symbolic_links COMMAND test_symbolic_links)

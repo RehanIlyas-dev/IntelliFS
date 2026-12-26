@@ -2,6 +2,7 @@
 #include <string>
 
 struct FileNode;
+struct SymbolicLink;
 
 template <typename T>
 class LinkedList;
@@ -15,6 +16,7 @@ struct Directory
     Directory *nextSibling;
 
     LinkedList<FileNode> *files;
+    LinkedList<SymbolicLink> *symbolicLinks;
 
     Directory()
     {
@@ -23,6 +25,7 @@ struct Directory
         parent = nullptr;
         firstChild = nullptr;
         nextSibling = nullptr;
+        symbolicLinks = nullptr;
 
         files = nullptr;
     }

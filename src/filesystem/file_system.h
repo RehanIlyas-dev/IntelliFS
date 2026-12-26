@@ -9,6 +9,7 @@
 struct Block;
 struct Directory;
 struct FileNode;
+struct SymbolicLink;
 
 template <typename T>
 class LinkedList;
@@ -67,4 +68,11 @@ public:
     // File content access
     bool readFileContent(const std::string &filePath, std::string &content) const;
     bool writeFileContent(const std::string &filePath, const std::string &content);
+
+    // Symbolic links
+    bool createSymbolicLink(const std::string &linkDirectoryPath, const std::string &linkName, const std::string &targetPath);
+    bool deleteSymbolicLink(const std::string &linkPath);
+    bool isSymbolicLink(const std::string &linkPath) const;
+    bool resolveSymbolicLink(const std::string &linkPath, std::string &resolvedTargetPath) const;
+    const LinkedList<SymbolicLink> *listSymbolicLinks(const std::string &directoryPath) const;
 };
