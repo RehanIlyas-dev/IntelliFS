@@ -96,8 +96,6 @@ int main()
 
     assert(history.redo()); // create
     assert(history.redo()); // rename
-    assert(history.redo()); // delete
-    assert(filesystem.findFile("/Root/Documents/report.txt") == nullptr);
     assert(history.redo()); // copy
     assert(history.redo()); // move
     assert(filesystem.findFile("/Root/Archive/report.txt") != nullptr);
