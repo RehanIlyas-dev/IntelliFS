@@ -5,18 +5,23 @@
 #include "../commands/delete_file_command.h"
 #include "../commands/move_file_command.h"
 #include "../commands/rename_file_command.h"
+#include "../filesystem/file_node.h"
 #include "../filesystem/file_system.h"
 #include "../filesystem/path_resolver.h"
 #include "directory_tree_model.h"
 #include "file_list_model.h"
+#include "file_properties_dialog.h"
 #include "redo_text_edit.h"
 #include "text_editor_widget.h"
 
 #include <QAbstractItemView>
 #include <QAction>
 #include <QCloseEvent>
+#include <QComboBox>
+#include <QDateTime>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
@@ -156,15 +161,19 @@ MainWindow::MainWindow(FileSystem &fileSystem, QWidget *parent)
       fileModel_(new FileListModel(this)),
       directoryTreeView_(new QTreeView(this)),
       fileTableView_(new QTableView(this)),
+      sortComboBox_(new QComboBox(this)),
       pathEdit_(new QLineEdit(this)),
       statusLabel_(new QLabel(this)),
       editor_(nullptr),
       currentDirectoryPath_(QStringLiteral("/Root")),
       selectedEntryName_(),
-      selectedEntryIsLink_(false)
+      selectedEntryIsLink_(false),
+      sortColumn_(FileListModel::NameColumn),
+      sortOrder_(Qt::AscendingOrder)
 {
     setupViews();
     setupToolBar();
+    setupSortControls();
     setupShortcuts();
     setupConnections();
 
@@ -231,6 +240,8 @@ void MainWindow::setupToolBar()
               { createSymbolicLink(); });
     addAction(tr("Delete Link"), [this]()
               { deleteSymbolicLink(); });
+    addAction(tr("Properties"), [this]()
+              { showProperties(); });
 
     toolBar->addSeparator();
 
@@ -238,6 +249,40 @@ void MainWindow::setupToolBar()
               { undoOperation(); });
     addAction(tr("Redo"), [this]()
               { redoOperation(); });
+}
+
+void MainWindow::setupSortControls()
+{
+    auto *toolBar = findChild<QToolBar *>();
+
+    if (toolBar == nullptr)
+    {
+        return;
+    }
+
+    sortComboBox_->addItem(tr("Sort: Name"), FileListModel::NameColumn);
+    sortComboBox_->addItem(tr("Sort: Type"), FileListModel::TypeColumn);
+    sortComboBox_->addItem(tr("Sort: Size"), FileListModel::SizeColumn);
+    toolBar->addWidget(sortComboBox_);
+
+    connect(sortComboBox_, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this](int)
+            {
+                sortColumn_ = sortComboBox_->currentData().toInt();
+                applySort();
+            });
+
+    auto *orderAction = toolBar->addAction(tr("Ascending"));
+
+    connect(orderAction, &QAction::triggered, this, [this, orderAction]()
+            {
+                sortOrder_ = sortOrder_ == Qt::AscendingOrder
+                    ? Qt::DescendingOrder
+                    : Qt::AscendingOrder;
+                orderAction->setText(
+                    sortOrder_ == Qt::AscendingOrder ? tr("Ascending") : tr("Descending"));
+                applySort();
+            });
 }
 
 void MainWindow::setupShortcuts()
@@ -301,8 +346,124 @@ void MainWindow::refreshViews()
     }
 
     fileModel_->setDirectory(directory);
+    applySort();
     directoryTreeView_->setCurrentIndex(directoryModel_->indexForDirectory(directory));
     updatePathDisplay();
+}
+
+void MainWindow::setCurrentDirectory(const std::string &directoryPath)
+{
+    Directory *directory = fileSystem_.findDirectory(directoryPath);
+
+    if (directory == nullptr)
+    {
+        return;
+    }
+
+    PathResolver resolver;
+    currentDirectoryPath_ = QString::fromStdString(resolver.canonicalPath(directory));
+    selectedEntryName_.clear();
+    selectedEntryIsLink_ = false;
+}
+
+void MainWindow::applySort()
+{
+    fileModel_->sort(sortColumn_, sortOrder_);
+}
+
+void MainWindow::showProperties()
+{
+    if (selectedEntryName_.isEmpty())
+    {
+        statusLabel_->setText(tr("Select a file or symbolic link first."));
+        return;
+    }
+
+    int selectedRow = -1;
+
+    for (int i = 0; i < fileModel_->rowCount(); i++)
+    {
+        if (fileModel_->entryNameForRow(i) == selectedEntryName_)
+        {
+            selectedRow = i;
+            break;
+        }
+    }
+
+    if (selectedRow == -1)
+    {
+        statusLabel_->setText(tr("Selected entry is no longer available."));
+        return;
+    }
+
+    QString path = currentDirectoryPath_;
+
+    if (!path.endsWith('/'))
+    {
+        path += '/';
+    }
+
+    path += selectedEntryName_;
+
+    auto formatTime = [](std::time_t value) -> QString
+    {
+        if (value == 0)
+        {
+            return QStringLiteral("Unknown");
+        }
+
+        return QDateTime::fromSecsSinceEpoch(static_cast<qint64>(value))
+            .toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+    };
+
+    if (fileModel_->isSymbolicLinkRow(selectedRow))
+    {
+        const QString target = QString::fromStdString(
+            fileModel_->targetPathForRow(selectedRow));
+
+        FilePropertiesDialog dialog(
+            selectedEntryName_,
+            path,
+            tr("Symbolic Link"),
+            QStringLiteral("N/A"),
+            QStringLiteral("N/A"),
+            QStringLiteral("Unknown"),
+            QStringLiteral("Unknown"),
+            tr("Target: %1").arg(target),
+            this);
+        dialog.exec();
+        return;
+    }
+
+    FileNode *node = fileSystem_.findFile(path.toStdString());
+
+    if (node == nullptr)
+    {
+        statusLabel_->setText(tr("File not found."));
+        return;
+    }
+
+    PathResolver resolver;
+    Directory *directory = fileSystem_.findDirectory(selectedDirectoryPath());
+    const QString displayPath = QString::fromStdString(resolver.canonicalPath(directory))
+        + "/" + selectedEntryName_;
+
+    const int firstBlockId = node->firstBlock == nullptr ? -1 : node->firstBlock->blockId;
+    const QString type = node->extension.empty()
+        ? QStringLiteral("(none)")
+        : QString::fromStdString(node->extension);
+
+    FilePropertiesDialog dialog(
+        QString::fromStdString(node->name + node->extension),
+        displayPath,
+        type,
+        QString::number(node->size),
+        QString::number(node->blockCount),
+        formatTime(node->createdAt),
+        formatTime(node->modifiedAt),
+        tr("First block: %1").arg(firstBlockId),
+        this);
+    dialog.exec();
 }
 
 void MainWindow::updatePathDisplay()
@@ -570,6 +731,8 @@ void MainWindow::createFile()
 
     const std::string content = contentEditor->toPlainText().toUtf8().toStdString();
 
+    setCurrentDirectory(directoryPath);
+
     runCommand(
         std::make_shared<CreateFileCommand>(fileSystem_, directoryPath, fileName, extension, content),
         tr("File created. You can undo this operation."));
@@ -776,11 +939,20 @@ void MainWindow::createSymbolicLink()
         return;
     }
 
+    const std::string linkDirectory =
+        trimTrailingSlash(directoryPath.trimmed().toStdString());
+    const bool created = fileSystem_.createSymbolicLink(
+        linkDirectory,
+        linkName.trimmed().toStdString(),
+        targetPath.trimmed().toStdString());
+
+    if (created)
+    {
+        setCurrentDirectory(linkDirectory);
+    }
+
     finishOperation(
-        fileSystem_.createSymbolicLink(
-            trimTrailingSlash(directoryPath.trimmed().toStdString()),
-            linkName.trimmed().toStdString(),
-            targetPath.trimmed().toStdString()),
+        created,
         tr("Symbolic link created. Cycles are rejected automatically."),
         tr("Could not create symbolic link. Check the paths and name; links that create a cycle are rejected."));
 }
