@@ -3,6 +3,7 @@
 #include <QAbstractTableModel>
 #include <QVariant>
 #include <string>
+#include <vector>
 
 struct Directory;
 
@@ -23,7 +24,12 @@ public:
     explicit FileListModel(QObject *parent = nullptr);
 
     void setDirectory(Directory *directory);
+    void refresh();
     Directory *directory() const;
+
+    void sort(int column, Qt::SortOrder order = Qt::AscendingOrder) override;
+    int sortColumn() const;
+    Qt::SortOrder sortOrder() const;
 
     QString entryNameForRow(int row) const;
     bool isSymbolicLinkRow(int row) const;
@@ -35,8 +41,20 @@ public:
     QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
 
 private:
+    struct RowRef
+    {
+        bool isLink;
+        int index;
+    };
+
     Directory *directory_;
+    std::vector<RowRef> rows_;
+    int sortColumn_;
+    Qt::SortOrder sortOrder_;
 
     int fileCount() const;
     int linkCount() const;
+    void rebuildRows();
+    void sortRows();
+    QString displayText(const RowRef &row, int column) const;
 };

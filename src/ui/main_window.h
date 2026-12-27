@@ -11,6 +11,7 @@
 class FileSystem;
 class QAction;
 class QCloseEvent;
+class QComboBox;
 class QLabel;
 class QLineEdit;
 class QModelIndex;
@@ -36,6 +37,7 @@ private:
     void setupToolBar();
     void setupContextMenus();
     void setupStatusBar();
+    void setupSortControls();
     void setupShortcuts();
     void setupConnections();
 
@@ -43,6 +45,9 @@ private:
     void updateStatusBar();
     void showDirectoryContextMenu(const QPoint &position);
     void showFileContextMenu(const QPoint &position);
+    void setCurrentDirectory(const std::string &directoryPath);
+    void applySort();
+    void showProperties();
     void updatePathDisplay();
     void finishOperation(bool success, const QString &successMessage,
                          const QString &failureMessage = QString());
@@ -79,10 +84,12 @@ private:
     FileListModel *fileModel_;
     QTreeView *directoryTreeView_;
     QTableView *fileTableView_;
+    QComboBox *sortComboBox_;
     QLineEdit *pathEdit_;
     QLabel *statusLabel_;
     QLabel *diskStatusLabel_;
     QLabel *entryStatusLabel_;
+    QLabel *sortStatusLabel_;
     TextEditorWidget *editor_;
 
     QAction *openEditorAction_;
@@ -94,10 +101,13 @@ private:
     QAction *moveAction_;
     QAction *createLinkAction_;
     QAction *deleteLinkAction_;
+    QAction *propertiesAction_;
     QAction *undoAction_;
     QAction *redoAction_;
 
     QString currentDirectoryPath_;
     QString selectedEntryName_;
     bool selectedEntryIsLink_;
+    int sortColumn_;
+    Qt::SortOrder sortOrder_;
 };
