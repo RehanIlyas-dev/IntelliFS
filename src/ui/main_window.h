@@ -23,6 +23,7 @@ protected:
 
 private:
     void openEditor();
+    void createDirectory();
     void createFile();
     void deleteFile();
     void renameFile();
@@ -32,7 +33,10 @@ private:
     void deleteSymbolicLink();
     void undoOperation();
     void redoOperation();
-    void showCommandResult(bool success, const QString &successMessage);
+    void showCommandResult(
+        bool success,
+        const QString &successMessage,
+        const QString &failureMessage = QStringLiteral("Operation failed. Check the file path, name and available disk space."));
 
     FileSystem &fileSystem_;
     CommandHistory commandHistory_;
