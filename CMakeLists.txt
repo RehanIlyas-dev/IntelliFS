@@ -35,6 +35,10 @@ target_link_libraries(intellifs_commands
 
 add_executable(IntelliFS
   src/main.cpp
+  src/ui/directory_tree_model.h
+  src/ui/directory_tree_model.cpp
+  src/ui/file_list_model.h
+  src/ui/file_list_model.cpp
   src/ui/main_window.h
   src/ui/main_window.cpp
   src/ui/text_editor_widget.h

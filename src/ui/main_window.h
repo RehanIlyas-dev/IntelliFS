@@ -1,20 +1,28 @@
 #pragma once
 
-#include <QWidget>
+#include <QMainWindow>
 #include <QString>
+#include <memory>
 #include <string>
 
+#include "../commands/command.h"
 #include "../commands/command_history.h"
 
 class FileSystem;
 class QCloseEvent;
 class QLabel;
 class QLineEdit;
-class QPushButton;
+class QModelIndex;
+class QTableView;
+class QTreeView;
+class DirectoryTreeModel;
+class FileListModel;
 class TextEditorWidget;
 
-class MainWindow final : public QWidget
+class MainWindow final : public QMainWindow
 {
+    Q_OBJECT
+
 public:
     explicit MainWindow(FileSystem &fileSystem, QWidget *parent = nullptr);
 
@@ -22,10 +30,34 @@ protected:
     void closeEvent(QCloseEvent *event) override;
 
 private:
+    void setupViews();
+    void setupToolBar();
+    void setupShortcuts();
+    void setupConnections();
+
+    void refreshViews();
+    void updatePathDisplay();
+    void finishOperation(bool success, const QString &successMessage,
+                         const QString &failureMessage = QString());
+    void runCommand(std::shared_ptr<Command> command,
+                    const QString &successMessage,
+                    const QString &failureMessage = QString());
+    QString validateTransfer(const std::string &source,
+                             const std::string &destinationDirectory,
+                             const std::string &destinationPath) const;
+    bool askText(const QString &title, const QString &label, QString &value);
+    bool splitSelectedFileName(QString &baseName, QString &extension) const;
+    std::string selectedDirectoryPath() const;
+
+    void onDirectorySelected(const QModelIndex &index);
+    void onFileSelected(const QModelIndex &index);
+    void onFileDoubleClicked(const QModelIndex &index);
+
     void openEditor();
     void createDirectory();
     void createFile();
-    void deleteFile();
+    void deleteSelectedFile();
+    void deleteFileByDialog();
     void renameFile();
     void copyFile();
     void moveFile();
@@ -33,14 +65,18 @@ private:
     void deleteSymbolicLink();
     void undoOperation();
     void redoOperation();
-    void showCommandResult(
-        bool success,
-        const QString &successMessage,
-        const QString &failureMessage = QStringLiteral("Operation failed. Check the file path, name and available disk space."));
 
     FileSystem &fileSystem_;
     CommandHistory commandHistory_;
-    QLineEdit *filePathEdit_;
+    DirectoryTreeModel *directoryModel_;
+    FileListModel *fileModel_;
+    QTreeView *directoryTreeView_;
+    QTableView *fileTableView_;
+    QLineEdit *pathEdit_;
     QLabel *statusLabel_;
     TextEditorWidget *editor_;
+
+    QString currentDirectoryPath_;
+    QString selectedEntryName_;
+    bool selectedEntryIsLink_;
 };
