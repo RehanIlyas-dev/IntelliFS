@@ -53,6 +53,8 @@ add_executable(IntelliFS
   src/ui/advanced_filter_dialog.cpp
   src/ui/file_properties_dialog.h
   src/ui/file_properties_dialog.cpp
+  src/ui/recycle_bin_dialog.h
+  src/ui/recycle_bin_dialog.cpp
   src/ui/main_window.h
   src/ui/main_window.cpp
   src/ui/text_editor_widget.h
