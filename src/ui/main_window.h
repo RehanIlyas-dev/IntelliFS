@@ -4,9 +4,12 @@
 #include <QString>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "../commands/command.h"
 #include "../commands/command_history.h"
+#include "../filesystem/file_search_result.h"
+#include "advanced_filter_dialog.h"
 
 class FileSystem;
 class QAction;
@@ -20,6 +23,9 @@ class QTableView;
 class QTreeView;
 class DirectoryTreeModel;
 class FileListModel;
+class SearchResultsModel;
+class FileFilterProxyModel;
+class NumericColumnDelegate;
 class TextEditorWidget;
 
 class MainWindow final : public QMainWindow
@@ -33,8 +39,25 @@ protected:
     void closeEvent(QCloseEvent *event) override;
 
 private:
+    struct SelectedEntry
+    {
+        QString name;
+        QString fullPath;
+        bool isLink = false;
+        QString linkTarget;
+        bool valid = false;
+    };
+
+    enum class ViewMode
+    {
+        Directory,
+        Category,
+        SearchResults
+    };
+
     void setupViews();
     void setupToolBar();
+    void setupFilterBar();
     void setupContextMenus();
     void setupStatusBar();
     void setupSortControls();
@@ -60,6 +83,18 @@ private:
     bool askText(const QString &title, const QString &label, QString &value);
     bool splitSelectedFileName(QString &baseName, QString &extension) const;
     std::string selectedDirectoryPath() const;
+    SelectedEntry selectedEntryForRow(int row) const;
+    bool isSearchMode() const;
+    void setViewMode(ViewMode mode);
+    void rebuildExtensionFilter();
+    void applyExtensionFilter();
+    void showCategoryResults();
+    void showSearchResults();
+    void showAdvancedFilter();
+    void clearFilter();
+    std::vector<FileSearchResult> collectCategoryResults(const QString &category) const;
+    std::vector<FileSearchResult> collectAdvancedResults(const FileFilterSpec &spec) const;
+    static bool matchesCategory(const QString &extension, const QString &category);
 
     void onDirectorySelected(const QModelIndex &index);
     void onFileSelected(const QModelIndex &index);
@@ -82,14 +117,21 @@ private:
     CommandHistory commandHistory_;
     DirectoryTreeModel *directoryModel_;
     FileListModel *fileModel_;
+    SearchResultsModel *searchModel_;
+    FileFilterProxyModel *proxyModel_;
     QTreeView *directoryTreeView_;
     QTableView *fileTableView_;
     QComboBox *sortComboBox_;
+    QComboBox *viewModeCombo_;
+    QComboBox *categoryCombo_;
+    QComboBox *extensionFilterCombo_;
+    QLineEdit *searchLineEdit_;
     QLineEdit *pathEdit_;
     QLabel *statusLabel_;
     QLabel *diskStatusLabel_;
     QLabel *entryStatusLabel_;
     QLabel *sortStatusLabel_;
+    NumericColumnDelegate *numericDelegate_;
     TextEditorWidget *editor_;
 
     QAction *openEditorAction_;
@@ -110,4 +152,5 @@ private:
     bool selectedEntryIsLink_;
     int sortColumn_;
     Qt::SortOrder sortOrder_;
+    ViewMode viewMode_;
 };
