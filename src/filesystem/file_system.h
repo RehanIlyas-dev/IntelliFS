@@ -65,6 +65,14 @@ public:
     bool removeFileIndex(const std::string &path);
     int indexedFileCount() const;
 
+    // M7.1: Persist virtual disk block contents separately from filesystem metadata.
+    // Load only after metadata has rebuilt each FileNode's firstBlock/blockCount fields.
+    bool saveDiskContents(const std::string &filePath,
+                          std::string *errorMessage = nullptr) const;
+    bool loadDiskContents(const std::string &filePath,
+                          bool *recoveredFromBackup = nullptr,
+                          std::string *errorMessage = nullptr);
+
     // File content access
     bool readFileContent(const std::string &filePath, std::string &content) const;
     bool writeFileContent(const std::string &filePath, const std::string &content);

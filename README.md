@@ -19,7 +19,7 @@ A virtual file system simulator built from scratch in C++17 and Qt 6 to demonstr
 
 IntelliFS simulates a file system entirely in memory. It stores directories, files and fixed-size disk blocks using custom data structures written for this course. It does not modify the host operating system's filesystem.
 
-The host filesystem is never touched. Virtual disk contents are lost when the application closes; saving to real disk is planned for milestone M7.1.
+The host filesystem is never touched. The M7.1 block-content layer stores virtual disk blocks in a versioned binary snapshot with CRC validation and a verified backup. Rehan's separate metadata loader must rebuild the directory tree and FileNode block references before the block snapshot is restored.
 
 The application provides a Qt main window with a directory tree, file table, toolbar and context menus, a UTF-8 text editor for any text or source file with syntax highlighting, undo and redo for file commands, symbolic links with cycle detection, and a recycle bin.
 
@@ -70,6 +70,7 @@ Qt UI (src/ui)
 
 - **Core structures:** `array.h`, `linked_list.h`, `hash_map.h` with separate chaining and rehash, `stack.h`, `queue.h`, `graph.h` with adjacency lists, BFS and DFS cycle detection, `nary_tree.h`.
 - **Virtual disk:** `block_manager.h` uses 64-byte blocks. Writes reuse existing blocks when content fits, extend the contiguous run when possible, and relocate to another free run before releasing old blocks. Failed growth leaves the original file untouched.
+- **M7.1 block-content persistence (Azlan):** `FileSystem::saveDiskContents(path)` writes a versioned `IFSBLOCK` binary snapshot of block IDs, allocation flags and bytes. Each snapshot has a metadata-layout fingerprint and CRC32 payload checksum. A verified previous snapshot is retained as `path + ".bak"`; `loadDiskContents(path, &recovered, &error)` validates the complete file layout before changing memory, then falls back to the backup if the primary is corrupt. Load must run after metadata reconstruction has restored each `FileNode::firstBlock` and `blockCount. The primary application startup call is intentionally coordinated with Rehan's metadata loader.
 - **Indexing and paths:** `file_index.h` maps canonical paths to `FileNode*` using `HashMap`. `path_resolver.h` handles absolute and relative paths, `.`, `..`, repeated slashes and an optional `Root` prefix.
 - **FileSystem API:** create, delete, rename, copy and move for files and directories; directory listing; BFS search by name and extension; recursive listing; block-backed `readFileContent` and `writeFileContent`; symbolic links; recycle bin.
 - **Command pattern:** `command.h` declares `execute()` and `undo()`. `CommandHistory` manages undo/redo stacks. Five file commands are implemented and tested; `MainWindow` wires them to toolbar actions and Ctrl+Z / Ctrl+Y shortcuts.
@@ -103,11 +104,13 @@ The application opens the `IntelliFS` main window. The default file path is `/Ro
 
 ## Testing
 
-CMake builds two static libraries (`intellifs_filesystem` and `intellifs_commands`), the GUI target and 25 test executables. Run the full suite with:
+CMake builds two static libraries (`intellifs_filesystem` and `intellifs_commands`), the GUI target and 26 test executables. Run the full suite with:
 
 ```bash
 ctest --test-dir build --output-on-failure
 ```
+
+The `disk_content_persistence` test covers multi-block round trips, empty files, backup recovery, corrupt snapshots, metadata mismatches and disk-capacity mismatches.
 
 To run one test directly:
 
