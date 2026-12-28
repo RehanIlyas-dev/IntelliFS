@@ -21,7 +21,7 @@ IntelliFS simulates a file system entirely in memory. It stores directories, fil
 
 The host filesystem is never touched. Virtual disk contents are lost when the application closes; saving to real disk is planned for milestone M7.1.
 
-The application provides a Qt main window with a directory tree, file table, toolbar and context menus, a UTF-8 text editor for `.txt` files, undo and redo for file commands, symbolic links with cycle detection, and a recycle bin.
+The application provides a Qt main window with a directory tree, file table, toolbar and context menus, a UTF-8 text editor for any text or source file with syntax highlighting, undo and redo for file commands, symbolic links with cycle detection, and a recycle bin.
 
 ## Current Status
 
@@ -35,12 +35,12 @@ Status is current as of 28 December 2026. `main` contains milestones through M3.
 | M2.2       | `FileSystem` facade with PIMPL, block manager, file index, directory file lists | Complete, merged                                                      |
 | M3.1       | Path resolution, file and directory CRUD, rename, copy, move, block storage tests | Complete, merged                                                      |
 | M3.2       | BFS name and extension search, recursive listing                                  | Complete, on feature branches, pending merge                           |
-| M4.1       | Qt text editor for `.txt` files, UTF-8 content, block-backed read and write     | Complete, on feature branches, pending merge                           |
+| M4.1       | Qt text editor, UTF-8 content, block-backed read and write, syntax highlighting | Complete, on feature branches, pending merge                           |
 | M4.2       | Command classes with execute and undo, plus undo/redo UI                          | Complete, on feature branches, pending merge                           |
 | M5.1       | Symbolic links with DFS cycle detection and link-aware operations                 | Complete, on feature branches, pending merge                           |
 | M5.2       | Recycle bin backend with restore, permanent delete and block freeing              | Complete, PR #15 open                                                  |
 | M6.1       | Main window, file browser UI, context menus, dialogs, icons, status bar            | Complete, PR #16 open                                                  |
-| M6.2       | Properties, sorting and filtering UI                                              | Partial: properties dialog, timestamps and sorting on PR #17; extension filter, category view, search results display and advanced filter dialog not started |
+| M6.2       | Properties, sorting and filtering UI                                              | Complete, PR #17 open                                                  |
 | M7.1 to M9 | Persistence, integration, documentation                                           | Not started                                                           |
 
 ## Architecture
@@ -76,8 +76,8 @@ Qt UI (src/ui)
 - **Qt interface:**
   - `MainWindow` with a path field, status bar, directory tree (`QTreeView`), file table (`QTableView`), toolbar and right-click context menus on both views.
   - `DirectoryTreeModel` and `FileListModel` show directory, file and symbolic-link icons from `style_icons.h` using `QStyle::standardIcon`.
-  - Dedicated dialogs for creating directories/files (`CreateEntryDialog`, `.txt` only for files), renaming files (`RenameEntryDialog`) and confirming deletion (`DeleteConfirmDialog`).
-  - `TextEditorWidget` edits `.txt` files in UTF-8, has a Save button, and prompts Save, Discard or Cancel when closed with unsaved changes.
+  - Dedicated dialogs for creating directories/files (`CreateEntryDialog`, any valid file extension), renaming files (`RenameEntryDialog`) and confirming deletion (`DeleteConfirmDialog`).
+  - `TextEditorWidget` opens and saves any file as UTF-8 text, highlights C/C++, Python, Java, JavaScript/TypeScript, C#, JSON, HTML/XML, SQL and Bash using `CodeSyntaxHighlighter`, falls back to Plain Text for other extensions, has a Save button, and prompts Save, Discard or Cancel when closed with unsaved changes.
   - Status bar shows transient operation messages plus real disk usage and current directory entry count.
 
 ## Building and Running
@@ -123,7 +123,7 @@ Each test program has its own `main()` and uses `assert`. A passing test exits w
 - Build: `cmake --build build` succeeded.
 - Tests: `ctest --test-dir build` passed 25/25.
 - Offscreen launch: `timeout 3s env QT_QPA_PLATFORM=offscreen ./build/IntelliFS` ran until timeout (exit 124).
-- Focused offscreen checks passed for: all 17 icon roles and 11 toolbar action icons being non-null, decoration roles on both models, `CreateEntryDialog`, `RenameEntryDialog` and `DeleteConfirmDialog` validation, context menu contents on file rows, link rows, empty table area and directory tree rows, and status bar disk/entry counts matching `FileSystem`.
+- Focused offscreen checks passed for: all 17 icon roles and 11 toolbar action icons being non-null, decoration roles on both models, `CreateEntryDialog`, `RenameEntryDialog` and `DeleteConfirmDialog` validation, context menu contents on file rows, link rows, empty table area and directory tree rows, status bar disk/entry/sort labels matching `FileSystem`, sorting with decoration icons, and editor open/save plus syntax highlighting for `.cpp` and `.py`.
 
 ## Project Structure
 
@@ -149,3 +149,4 @@ build/           generated CMake output, ignored by Git
 - Symbolic links exist in the backend and have link creation/deletion UI actions, but the directory tree does not display links as separate nodes.
 - Directory rename, move and copy are blocked when the subtree contains symbolic links. Deleting such a directory is supported and cleans up its link graph edges.
 - Icon roles use the closest `QStyle::standardIcon` pixmap available in the active Qt style; a few roles such as Rename and Copy reuse general-purpose icons.
+- Syntax highlighting is keyword, string, number and comment based; unrecognised extensions open as Plain Text.

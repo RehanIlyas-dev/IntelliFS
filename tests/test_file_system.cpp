@@ -820,6 +820,14 @@ int main()
     assert(fragmentedFs.readFileContent("/Root/B.txt", diskContent));
     assert(diskContent == "B");
 
+    // Timestamp metadata
+    assert(fileA->createdAt > 0);
+    assert(fileA->modifiedAt >= fileA->createdAt);
+    const std::time_t createdBeforeWrite = fileA->createdAt;
+    assert(fragmentedFs.writeFileContent("/Root/A.txt", "newer content"));
+    assert(fileA->createdAt == createdBeforeWrite);
+    assert(fileA->modifiedAt >= createdBeforeWrite);
+
     std::cout << "All FileSystem integration tests passed." << std::endl;
 
     return 0;

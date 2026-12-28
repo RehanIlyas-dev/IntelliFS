@@ -3,6 +3,8 @@
 
 #include "../core/linked_list.h"
 
+#include <ctime>
+
 bool FileSystem::renameFile(const std::string &filePath, const std::string &newName, const std::string &newExtension)
 {
     if (newName.empty() || newName == "." || newName == ".." || newName.find('/') != std::string::npos || newExtension.find('/') != std::string::npos)
@@ -445,6 +447,8 @@ FileNode *FileSystem::createFile(
     newFile.extension = extension;
     newFile.content = content;
     newFile.size = static_cast<int>(content.length());
+    newFile.createdAt = std::time(nullptr);
+    newFile.modifiedAt = newFile.createdAt;
 
     // Allocate disk blocks
     if (!impl_->blockManager.allocateBlocks(content, newFile.firstBlock, newFile.blockCount))
@@ -631,6 +635,7 @@ bool FileSystem::writeFileContent(const std::string &filePath, const std::string
 
         file.content = content;
         file.size = static_cast<int>(content.length());
+        file.modifiedAt = std::time(nullptr);
 
         return true;
     }
