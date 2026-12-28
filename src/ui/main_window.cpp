@@ -291,6 +291,7 @@ void MainWindow::setupFilterBar()
     viewModeCombo_->addItem(tr("Search Results"), static_cast<int>(ViewMode::SearchResults));
 
     categoryCombo_->addItems({tr("Code"), tr("Text"), tr("Data"), tr("Web"), tr("Other"), tr("Links")});
+    categoryCombo_->setCurrentIndex(1); // default to Text category (app starts with .txt files)
     categoryCombo_->setEnabled(false);
 
     extensionFilterCombo_->addItem(tr("All extensions"), QString());
