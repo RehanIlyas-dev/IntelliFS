@@ -862,18 +862,149 @@ bool FileSystem::saveState(const std::string &metadataPath,
         setError(errorMessage, "Both metadata and block-content paths are required.");
         return false;
     }
+
+    const std::string metadataTemporary = metadataPath + ".state-tmp";
+    const std::string blocksTemporary = blockContentsPath + ".state-tmp";
+    const std::string metadataBackupTemporary = metadataPath + ".bak-tmp";
+    const std::string blocksBackupTemporary = blockContentsPath + ".bak-tmp";
+
+    // Remove leftovers from an interrupted earlier save attempt.
+    std::error_code cleanupError;
+    std::filesystem::remove(metadataTemporary, cleanupError);
+    cleanupError.clear();
+    std::filesystem::remove(metadataTemporary + ".tmp", cleanupError);
+    cleanupError.clear();
+    std::filesystem::remove(metadataTemporary + ".bak", cleanupError);
+    cleanupError.clear();
+    std::filesystem::remove(blocksTemporary, cleanupError);
+    cleanupError.clear();
+    std::filesystem::remove(blocksTemporary + ".tmp", cleanupError);
+    cleanupError.clear();
+    std::filesystem::remove(blocksTemporary + ".bak", cleanupError);
+    cleanupError.clear();
+    std::filesystem::remove(metadataBackupTemporary, cleanupError);
+    cleanupError.clear();
+    std::filesystem::remove(blocksBackupTemporary, cleanupError);
+
+    // Build each new half under temporary names so the current state remains
+    // usable until both new files are complete.
     std::string blockError;
-    if (!saveDiskContents(blockContentsPath, &blockError))
+    if (!saveDiskContents(blocksTemporary, &blockError))
     {
-        setError(errorMessage, "Could not save disk contents: " + blockError);
+        setError(errorMessage, "Could not prepare disk contents: " + blockError);
         return false;
     }
+
     std::string metadataError;
-    if (!saveMetadata(metadataPath, &metadataError))
+    if (!saveMetadata(metadataTemporary, &metadataError))
     {
-        setError(errorMessage, "Could not save filesystem metadata: " + metadataError);
+        setError(errorMessage, "Could not prepare filesystem metadata: " + metadataError);
         return false;
     }
+
+    // Verify that the two temporary files belong together before promotion.
+    try
+    {
+        FileSystem verifier(diskCapacity());
+        std::string verifyMetadataError;
+        std::string verifyBlockError;
+        if (!verifier.loadMetadata(metadataTemporary, &verifyMetadataError) ||
+            !verifier.loadDiskContents(blocksTemporary, nullptr, &verifyBlockError))
+        {
+            setError(errorMessage,
+                     "The newly written save pair failed verification: " +
+                         (verifyMetadataError.empty() ? verifyBlockError : verifyMetadataError));
+            return false;
+        }
+    }
+    catch (const std::exception &exception)
+    {
+        setError(errorMessage,
+                 std::string("Could not verify the new save pair: ") + exception.what());
+        return false;
+    }
+
+    // Back up the current primary pair only if both primary files load together
+    // without recovery. This prevents overwriting a known-good backup with a
+    // half-written or mismatched current pair.
+    bool primaryPairIsValid = false;
+    try
+    {
+        FileSystem previous(diskCapacity());
+        bool previousUsedRecovery = false;
+        if (previous.loadState(
+                metadataPath, blockContentsPath, &previousUsedRecovery, nullptr) &&
+            !previousUsedRecovery)
+        {
+            primaryPairIsValid = true;
+        }
+    }
+    catch (...)
+    {
+        primaryPairIsValid = false;
+    }
+
+    if (primaryPairIsValid)
+    {
+        std::error_code copyError;
+        std::filesystem::copy_file(
+            metadataPath, metadataBackupTemporary,
+            std::filesystem::copy_options::overwrite_existing, copyError);
+        if (!copyError)
+        {
+            std::filesystem::copy_file(
+                blockContentsPath, blocksBackupTemporary,
+                std::filesystem::copy_options::overwrite_existing, copyError);
+        }
+
+        if (copyError)
+        {
+            std::filesystem::remove(metadataBackupTemporary, cleanupError);
+            std::filesystem::remove(blocksBackupTemporary, cleanupError);
+            setError(errorMessage,
+                     "Could not prepare a matching backup pair: " + copyError.message());
+            return false;
+        }
+
+        std::error_code renameError;
+        std::filesystem::rename(
+            metadataBackupTemporary, metadataPath + ".bak", renameError);
+        if (renameError)
+        {
+            setError(errorMessage,
+                     "Could not promote metadata backup: " + renameError.message());
+            return false;
+        }
+
+        std::filesystem::rename(
+            blocksBackupTemporary, blockContentsPath + ".bak", renameError);
+        if (renameError)
+        {
+            setError(errorMessage,
+                     "Could not promote block backup: " + renameError.message());
+            return false;
+        }
+    }
+
+    // Promote blocks first, then metadata. If the second rename fails, the
+    // previous valid pair is still available as the .bak generation.
+    std::error_code promoteError;
+    std::filesystem::rename(blocksTemporary, blockContentsPath, promoteError);
+    if (promoteError)
+    {
+        setError(errorMessage,
+                 "Could not replace disk contents: " + promoteError.message());
+        return false;
+    }
+
+    std::filesystem::rename(metadataTemporary, metadataPath, promoteError);
+    if (promoteError)
+    {
+        setError(errorMessage,
+                 "Could not replace filesystem metadata: " + promoteError.message());
+        return false;
+    }
+
     return true;
 }
 
