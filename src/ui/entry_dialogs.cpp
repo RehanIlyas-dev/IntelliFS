@@ -20,8 +20,10 @@ CreateEntryDialog::CreateEntryDialog(Kind kind, const QString &parentPath, QWidg
     setMinimumSize(520, 200);
 
     kindCombo_->addItem(QObject::tr("Directory"), static_cast<int>(Kind::Directory));
-    kindCombo_->addItem(QObject::tr("File (.txt)"), static_cast<int>(Kind::File));
+    kindCombo_->addItem(QObject::tr("File"), static_cast<int>(Kind::File));
     kindCombo_->setCurrentIndex(static_cast<int>(kind));
+    nameEdit_->setPlaceholderText(
+        kind == Kind::File ? QObject::tr("main.cpp") : QObject::tr("Documents"));
 
     auto *form = new QFormLayout();
     form->addRow(QObject::tr("Type:"), kindCombo_);
@@ -109,12 +111,27 @@ void CreateEntryDialog::validate()
         {
             const int dot = value.lastIndexOf('.');
             const bool hasBase = dot > 0 && dot + 1 < value.size();
-            const bool isTxt = dot > 0 &&
-                value.mid(dot).compare(QStringLiteral(".txt"), Qt::CaseInsensitive) == 0;
+            bool validExtension = hasBase;
 
-            if (!hasBase || !isTxt)
+            if (hasBase)
             {
-                error = QObject::tr("File names must end with .txt, for example notes.txt.");
+                const QString extension = value.mid(dot + 1);
+
+                for (QChar character : extension)
+                {
+                    if (!character.isLetterOrNumber() && character != '_' &&
+                        character != '+' && character != '-')
+                    {
+                        validExtension = false;
+                        break;
+                    }
+                }
+            }
+
+            if (!validExtension)
+            {
+                error = QObject::tr(
+                    "Enter a file name with an extension, for example main.cpp or notes.txt.");
             }
         }
     }

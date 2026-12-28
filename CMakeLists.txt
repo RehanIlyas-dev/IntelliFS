@@ -41,6 +41,8 @@ add_executable(IntelliFS
   src/ui/file_list_model.cpp
   src/ui/entry_dialogs.h
   src/ui/entry_dialogs.cpp
+  src/ui/code_syntax_highlighter.h
+  src/ui/code_syntax_highlighter.cpp
   src/ui/file_properties_dialog.h
   src/ui/file_properties_dialog.cpp
   src/ui/main_window.h
