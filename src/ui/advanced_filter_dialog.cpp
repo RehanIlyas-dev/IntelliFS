@@ -24,7 +24,7 @@ AdvancedFilterDialog::AdvancedFilterDialog(const QString &currentDirectoryPath, 
     setWindowTitle(tr("Advanced Filter"));
     setMinimumSize(520, 280);
 
-    categoryCombo_->addItems({tr("Any"), tr("Code"), tr("Text"), tr("Data"), tr("Web"), tr("Other"), tr("Links")});
+    categoryCombo_->addItems({tr("Any"), tr("Code"), tr("Text"), tr("Data"), tr("Web"), tr("Other")});
     scopeCombo_->addItem(tr("Whole disk"), QStringLiteral("/Root"));
     scopeCombo_->addItem(tr("Current directory subtree"), currentDirectoryPath);
 

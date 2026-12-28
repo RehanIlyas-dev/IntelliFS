@@ -13,6 +13,8 @@ int main()
 
     assert(filesystem.createDirectory("/Root", "Docs") != nullptr);
     assert(filesystem.createDirectory("/Root/Docs", "Sub") != nullptr);
+    assert(filesystem.createDirectory("/Root/Docs", "Empty") != nullptr);
+    assert(filesystem.createDirectory("/Root/Docs/Empty", "Nested") != nullptr);
 
     FileNode *fileA = filesystem.createFile("/Root/Docs", "a", ".txt", "hello a");
     FileNode *fileB = filesystem.createFile("/Root/Docs/Sub", "b", ".txt", "hello b");
@@ -64,6 +66,8 @@ int main()
     assert(filesystem.restoreFromRecycleBin("/RecycleBin/Root/Docs"));
     assert(filesystem.findDirectory("/Root/Docs") != nullptr);
     assert(filesystem.findDirectory("/Root/Docs/Sub") != nullptr);
+    assert(filesystem.findDirectory("/Root/Docs/Empty") != nullptr);
+    assert(filesystem.findDirectory("/Root/Docs/Empty/Nested") != nullptr);
     assert(filesystem.findFile("/Root/Docs/a.txt") == fileA);
     assert(filesystem.findFile("/Root/Docs/Sub/b.txt") == fileB);
     assert(filesystem.readFileContent("/Root/Docs/Sub/b.txt", content));
@@ -87,6 +91,26 @@ int main()
     assert(filesystem.usedBlockCount() == 0);
     assert(filesystem.indexedFileCount() == 0);
     assert(filesystem.recycleBinEntryCount() == 0);
+
+    // A directory tree containing only empty folders must be restorable.
+    FileSystem emptyDirectoryFilesystem(8);
+    assert(emptyDirectoryFilesystem.createDirectory("/Root", "EmptyOnly") != nullptr);
+    assert(emptyDirectoryFilesystem.createDirectory("/Root/EmptyOnly", "Nested") != nullptr);
+    assert(emptyDirectoryFilesystem.moveToRecycleBin("/Root/EmptyOnly"));
+    assert(emptyDirectoryFilesystem.findDirectory("/Root/EmptyOnly") == nullptr);
+    assert(emptyDirectoryFilesystem.recycleBinEntryCount() == 0);
+    assert(emptyDirectoryFilesystem.restoreFromRecycleBin("/RecycleBin/Root/EmptyOnly"));
+    assert(emptyDirectoryFilesystem.findDirectory("/Root/EmptyOnly") != nullptr);
+    assert(emptyDirectoryFilesystem.findDirectory("/Root/EmptyOnly/Nested") != nullptr);
+    assert(emptyDirectoryFilesystem.recycleBinRoot()->firstChild == nullptr);
+
+    // Permanent deletion must remove a directory-only subtree too.
+    assert(emptyDirectoryFilesystem.moveToRecycleBin("/Root/EmptyOnly"));
+    assert(emptyDirectoryFilesystem.permanentlyDeleteFromRecycleBin(
+        "/RecycleBin/Root/EmptyOnly"));
+    assert(emptyDirectoryFilesystem.recycleBinEntryCount() == 0);
+    assert(emptyDirectoryFilesystem.emptyRecycleBin());
+    assert(emptyDirectoryFilesystem.recycleBinRoot()->firstChild == nullptr);
 
     // A bin path collision must be rejected.
     FileSystem collisionFilesystem(8);
