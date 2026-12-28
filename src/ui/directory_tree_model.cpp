@@ -1,4 +1,5 @@
 #include "directory_tree_model.h"
+#include "style_icons.h"
 
 #include "../filesystem/directory.h"
 
@@ -140,6 +141,11 @@ QVariant DirectoryTreeModel::data(const QModelIndex &index, int role) const
     if (role == Qt::DisplayRole || role == Qt::ToolTipRole)
     {
         return QString::fromStdString(directory->name);
+    }
+
+    if (role == Qt::DecorationRole)
+    {
+        return style_icons::icon(style_icons::Role::Directory);
     }
 
     return QVariant();

@@ -5,13 +5,21 @@
 #include "../commands/delete_file_command.h"
 #include "../commands/move_file_command.h"
 #include "../commands/rename_file_command.h"
+#include "../core/linked_list.h"
+#include "../filesystem/directory.h"
 #include "../filesystem/file_node.h"
 #include "../filesystem/file_system.h"
 #include "../filesystem/path_resolver.h"
+#include "../filesystem/symbolic_link.h"
 #include "directory_tree_model.h"
+#include "entry_dialogs.h"
+#include "file_filter_proxy_model.h"
 #include "file_list_model.h"
 #include "file_properties_dialog.h"
+#include "numeric_column_delegate.h"
 #include "redo_text_edit.h"
+#include "search_results_model.h"
+#include "style_icons.h"
 #include "text_editor_widget.h"
 
 #include <QAbstractItemView>
@@ -29,6 +37,9 @@
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
+#include <QPushButton>
+#include <QSet>
 #include <QShortcut>
 #include <QSplitter>
 #include <QStatusBar>
@@ -37,7 +48,9 @@
 #include <QTreeView>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <functional>
+#include <initializer_list>
 #include <memory>
 
 namespace
@@ -82,26 +95,6 @@ namespace
         extension = fullName.substr(dot);
 
         return !directoryPath.empty();
-    }
-
-    QString validateFilePath(const QString &value)
-    {
-        std::string directoryPath;
-        std::string fileName;
-        std::string extension;
-
-        if (!splitFilePath(value.toStdString(), directoryPath, fileName, extension))
-        {
-            return QObject::tr(
-                "Enter a file name with an extension, for example /Root/Documents/notes.txt");
-        }
-
-        if (QString::fromStdString(extension).toLower() != QStringLiteral(".txt"))
-        {
-            return QObject::tr("Only .txt files can be created here. Use a name like notes.txt.");
-        }
-
-        return QString();
     }
 
     bool askValidatedText(QWidget *parent,
@@ -159,20 +152,46 @@ MainWindow::MainWindow(FileSystem &fileSystem, QWidget *parent)
       fileSystem_(fileSystem),
       directoryModel_(new DirectoryTreeModel(fileSystem_.rootDirectory(), this)),
       fileModel_(new FileListModel(this)),
+      searchModel_(new SearchResultsModel(this)),
+      proxyModel_(new FileFilterProxyModel(this)),
       directoryTreeView_(new QTreeView(this)),
       fileTableView_(new QTableView(this)),
       sortComboBox_(new QComboBox(this)),
+      viewModeCombo_(new QComboBox(this)),
+      categoryCombo_(new QComboBox(this)),
+      extensionFilterCombo_(new QComboBox(this)),
+      searchLineEdit_(new QLineEdit(this)),
       pathEdit_(new QLineEdit(this)),
       statusLabel_(new QLabel(this)),
+      diskStatusLabel_(nullptr),
+      entryStatusLabel_(nullptr),
+      sortStatusLabel_(nullptr),
+      numericDelegate_(new NumericColumnDelegate(this)),
       editor_(nullptr),
+      openEditorAction_(nullptr),
+      createDirectoryAction_(nullptr),
+      createFileAction_(nullptr),
+      deleteAction_(nullptr),
+      renameAction_(nullptr),
+      copyAction_(nullptr),
+      moveAction_(nullptr),
+      createLinkAction_(nullptr),
+      deleteLinkAction_(nullptr),
+      propertiesAction_(nullptr),
+      undoAction_(nullptr),
+      redoAction_(nullptr),
       currentDirectoryPath_(QStringLiteral("/Root")),
       selectedEntryName_(),
       selectedEntryIsLink_(false),
       sortColumn_(FileListModel::NameColumn),
-      sortOrder_(Qt::AscendingOrder)
+      sortOrder_(Qt::AscendingOrder),
+      viewMode_(ViewMode::Directory)
 {
     setupViews();
     setupToolBar();
+    setupFilterBar();
+    setupContextMenus();
+    setupStatusBar();
     setupSortControls();
     setupShortcuts();
     setupConnections();
@@ -196,10 +215,14 @@ void MainWindow::setupViews()
     directoryTreeView_->setModel(directoryModel_);
     directoryTreeView_->setHeaderHidden(false);
 
-    fileTableView_->setModel(fileModel_);
+    proxyModel_->setSourceModel(fileModel_);
+    fileTableView_->setModel(proxyModel_);
     fileTableView_->setSelectionBehavior(QAbstractItemView::SelectRows);
     fileTableView_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     fileTableView_->horizontalHeader()->setStretchLastSection(true);
+    fileTableView_->setSortingEnabled(false);
+    fileTableView_->setItemDelegateForColumn(FileListModel::SizeColumn, numericDelegate_);
+    fileTableView_->setItemDelegateForColumn(FileListModel::BlocksColumn, numericDelegate_);
 
     auto *splitter = new QSplitter(Qt::Horizontal, central);
     splitter->addWidget(directoryTreeView_);
@@ -216,39 +239,227 @@ void MainWindow::setupToolBar()
 {
     auto *toolBar = addToolBar(tr("File System"));
 
-    auto addAction = [&](const QString &text, auto handler)
+    auto addAction = [&](const QString &text, style_icons::Role role, auto handler) -> QAction *
     {
-        QAction *action = toolBar->addAction(text);
+        QAction *action = toolBar->addAction(style_icons::icon(role), text);
         connect(action, &QAction::triggered, this, handler);
+        return action;
     };
 
-    addAction(tr("Open Editor"), [this]()
-              { openEditor(); });
-    addAction(tr("Create Directory"), [this]()
-              { createDirectory(); });
-    addAction(tr("Create File"), [this]()
-              { createFile(); });
-    addAction(tr("Delete"), [this]()
-              { deleteSelectedFile(); });
-    addAction(tr("Rename"), [this]()
-              { renameFile(); });
-    addAction(tr("Copy"), [this]()
-              { copyFile(); });
-    addAction(tr("Move"), [this]()
-              { moveFile(); });
-    addAction(tr("Create Link"), [this]()
-              { createSymbolicLink(); });
-    addAction(tr("Delete Link"), [this]()
-              { deleteSymbolicLink(); });
-    addAction(tr("Properties"), [this]()
-              { showProperties(); });
+    openEditorAction_ = addAction(tr("Open Editor"), style_icons::Role::OpenEditor, [this]()
+                                  { openEditor(); });
+    createDirectoryAction_ = addAction(tr("Create Directory"), style_icons::Role::CreateDirectory, [this]()
+                                       { createDirectory(); });
+    createFileAction_ = addAction(tr("Create File"), style_icons::Role::CreateFile, [this]()
+                                  { createFile(); });
+    deleteAction_ = addAction(tr("Delete"), style_icons::Role::Delete, [this]()
+                              { deleteSelectedFile(); });
+    renameAction_ = addAction(tr("Rename"), style_icons::Role::Rename, [this]()
+                              { renameFile(); });
+    copyAction_ = addAction(tr("Copy"), style_icons::Role::Copy, [this]()
+                            { copyFile(); });
+    moveAction_ = addAction(tr("Move"), style_icons::Role::Move, [this]()
+                            { moveFile(); });
+    createLinkAction_ = addAction(tr("Create Link"), style_icons::Role::CreateLink, [this]()
+                                  { createSymbolicLink(); });
+    deleteLinkAction_ = addAction(tr("Delete Link"), style_icons::Role::DeleteLink, [this]()
+                                  { deleteSymbolicLink(); });
+    propertiesAction_ = addAction(tr("Properties"), style_icons::Role::Properties, [this]()
+                                  { showProperties(); });
 
     toolBar->addSeparator();
 
-    addAction(tr("Undo"), [this]()
-              { undoOperation(); });
-    addAction(tr("Redo"), [this]()
-              { redoOperation(); });
+    undoAction_ = addAction(tr("Undo"), style_icons::Role::Undo, [this]()
+                            { undoOperation(); });
+    redoAction_ = addAction(tr("Redo"), style_icons::Role::Redo, [this]()
+                            { redoOperation(); });
+}
+
+void MainWindow::setupFilterBar()
+{
+    auto *central = centralWidget();
+    auto *layout = qobject_cast<QVBoxLayout *>(central->layout());
+
+    if (layout == nullptr)
+    {
+        return;
+    }
+
+    auto *filterRow = new QHBoxLayout();
+    viewModeCombo_->addItem(tr("Directory"), static_cast<int>(ViewMode::Directory));
+    viewModeCombo_->addItem(tr("Category"), static_cast<int>(ViewMode::Category));
+    viewModeCombo_->addItem(tr("Search Results"), static_cast<int>(ViewMode::SearchResults));
+
+    categoryCombo_->addItems({tr("Code"), tr("Text"), tr("Data"), tr("Web"), tr("Other"), tr("Links")});
+    categoryCombo_->setCurrentIndex(1); // default to Text category (app starts with .txt files)
+    categoryCombo_->setEnabled(false);
+
+    extensionFilterCombo_->addItem(tr("All extensions"), QString());
+    searchLineEdit_->setPlaceholderText(tr("Search by name or extension"));
+
+    auto *searchButton = new QPushButton(tr("Search"), central);
+    auto *advancedButton = new QPushButton(tr("Advanced Filter"), central);
+    auto *clearButton = new QPushButton(tr("Clear"), central);
+
+    filterRow->addWidget(new QLabel(tr("View:"), central));
+    filterRow->addWidget(viewModeCombo_);
+    filterRow->addWidget(new QLabel(tr("Category:"), central));
+    filterRow->addWidget(categoryCombo_);
+    filterRow->addWidget(new QLabel(tr("Extension:"), central));
+    filterRow->addWidget(extensionFilterCombo_);
+    filterRow->addWidget(searchLineEdit_, 1);
+    filterRow->addWidget(searchButton);
+    filterRow->addWidget(advancedButton);
+    filterRow->addWidget(clearButton);
+
+    layout->insertLayout(1, filterRow);
+
+    connect(searchButton, &QPushButton::clicked, this, &MainWindow::showSearchResults);
+    connect(searchLineEdit_, &QLineEdit::returnPressed, this, &MainWindow::showSearchResults);
+    connect(advancedButton, &QPushButton::clicked, this, &MainWindow::showAdvancedFilter);
+    connect(clearButton, &QPushButton::clicked, this, &MainWindow::clearFilter);
+    connect(viewModeCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int)
+            {
+                const ViewMode mode = static_cast<ViewMode>(viewModeCombo_->currentData().toInt());
+                setViewMode(mode);
+                if (mode == ViewMode::Category)
+                {
+                    showCategoryResults();
+                }
+                else if (mode == ViewMode::SearchResults)
+                {
+                    showSearchResults();
+                }
+                else
+                {
+                    refreshViews();
+                }
+            });
+    connect(categoryCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int)
+            {
+                if (viewMode_ == ViewMode::Category)
+                {
+                    showCategoryResults();
+                }
+            });
+    connect(extensionFilterCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int)
+            { applyExtensionFilter(); });
+}
+
+void MainWindow::setupContextMenus()
+{
+    directoryTreeView_->setContextMenuPolicy(Qt::CustomContextMenu);
+    fileTableView_->setContextMenuPolicy(Qt::CustomContextMenu);
+
+    connect(directoryTreeView_, &QWidget::customContextMenuRequested,
+            this, &MainWindow::showDirectoryContextMenu);
+    connect(fileTableView_, &QWidget::customContextMenuRequested,
+            this, &MainWindow::showFileContextMenu);
+}
+
+void MainWindow::setupStatusBar()
+{
+    diskStatusLabel_ = new QLabel(this);
+    entryStatusLabel_ = new QLabel(this);
+    sortStatusLabel_ = new QLabel(this);
+
+    statusBar()->addPermanentWidget(diskStatusLabel_);
+    statusBar()->addPermanentWidget(entryStatusLabel_);
+    statusBar()->addPermanentWidget(sortStatusLabel_);
+}
+
+void MainWindow::updateStatusBar()
+{
+    diskStatusLabel_->setText(
+        tr("Disk: %1 / %2 blocks used (%3 free)")
+            .arg(fileSystem_.usedBlockCount())
+            .arg(fileSystem_.diskCapacity())
+            .arg(fileSystem_.freeBlockCount()));
+
+    entryStatusLabel_->setText(
+        tr("Entries: %1").arg(proxyModel_->rowCount()));
+
+    const QString sortField = sortColumn_ == FileListModel::TypeColumn
+                                  ? tr("Type")
+                                  : (sortColumn_ == FileListModel::SizeColumn ? tr("Size")
+                                                                              : tr("Name"));
+    sortStatusLabel_->setText(
+        tr("Sort: %1 %2")
+            .arg(sortField, sortOrder_ == Qt::AscendingOrder ? tr("asc") : tr("desc")));
+}
+
+void MainWindow::showDirectoryContextMenu(const QPoint &position)
+{
+    const QModelIndex index = directoryTreeView_->indexAt(position);
+
+    if (index.isValid())
+    {
+        directoryTreeView_->setCurrentIndex(index);
+    }
+
+    QMenu menu(this);
+    menu.addAction(createDirectoryAction_);
+
+    if (index.isValid())
+    {
+        menu.addAction(createFileAction_);
+        menu.addAction(createLinkAction_);
+    }
+
+    menu.exec(directoryTreeView_->viewport()->mapToGlobal(position));
+}
+
+void MainWindow::showFileContextMenu(const QPoint &position)
+{
+    const QModelIndex index = fileTableView_->indexAt(position);
+    QMenu menu(this);
+
+    if (!index.isValid())
+    {
+        fileTableView_->clearSelection();
+        selectedEntryName_.clear();
+        selectedEntryIsLink_ = false;
+        updatePathDisplay();
+
+        menu.addAction(createDirectoryAction_);
+        menu.addAction(createFileAction_);
+        menu.addAction(createLinkAction_);
+        menu.exec(fileTableView_->viewport()->mapToGlobal(position));
+        return;
+    }
+
+    fileTableView_->setCurrentIndex(index);
+
+    if (fileModel_->isSymbolicLinkRow(index.row()))
+    {
+        const QString targetPath =
+            QString::fromStdString(fileModel_->targetPathForRow(index.row()));
+        QAction *openTarget = menu.addAction(
+            style_icons::icon(style_icons::Role::OpenEditor), tr("Open Target in Editor"));
+
+        connect(openTarget, &QAction::triggered, this, [this, targetPath]()
+                {
+                    pathEdit_->setText(targetPath);
+                    openEditor();
+                });
+
+        menu.addAction(deleteLinkAction_);
+        menu.addAction(propertiesAction_);
+    }
+    else
+    {
+        menu.addAction(openEditorAction_);
+        menu.addSeparator();
+        menu.addAction(renameAction_);
+        menu.addAction(copyAction_);
+        menu.addAction(moveAction_);
+        menu.addAction(deleteAction_);
+        menu.addSeparator();
+        menu.addAction(createLinkAction_);
+        menu.addAction(propertiesAction_);
+    }
+
+    menu.exec(fileTableView_->viewport()->mapToGlobal(position));
 }
 
 void MainWindow::setupSortControls()
@@ -272,7 +483,8 @@ void MainWindow::setupSortControls()
                 applySort();
             });
 
-    auto *orderAction = toolBar->addAction(tr("Ascending"));
+    auto *orderAction = toolBar->addAction(
+        style_icons::icon(style_icons::Role::SortAscending), tr("Ascending"));
 
     connect(orderAction, &QAction::triggered, this, [this, orderAction]()
             {
@@ -281,6 +493,10 @@ void MainWindow::setupSortControls()
                     : Qt::AscendingOrder;
                 orderAction->setText(
                     sortOrder_ == Qt::AscendingOrder ? tr("Ascending") : tr("Descending"));
+                orderAction->setIcon(style_icons::icon(
+                    sortOrder_ == Qt::AscendingOrder
+                        ? style_icons::Role::SortAscending
+                        : style_icons::Role::SortDescending));
                 applySort();
             });
 }
@@ -329,6 +545,84 @@ void MainWindow::setupConnections()
             { onFileDoubleClicked(index); });
 }
 
+bool MainWindow::isSearchMode() const
+{
+    return viewMode_ != ViewMode::Directory;
+}
+
+void MainWindow::setViewMode(ViewMode mode)
+{
+    viewMode_ = mode;
+    categoryCombo_->setEnabled(mode == ViewMode::Category);
+}
+
+void MainWindow::applySort()
+{
+    if (isSearchMode())
+    {
+        searchModel_->sort(sortColumn_, sortOrder_);
+    }
+    else
+    {
+        fileModel_->sort(sortColumn_, sortOrder_);
+    }
+
+    proxyModel_->setSortCaseSensitivity(Qt::CaseInsensitive);
+    proxyModel_->sort(sortColumn_, sortOrder_);
+    updateStatusBar();
+}
+
+void MainWindow::applyExtensionFilter()
+{
+    const QString extension = extensionFilterCombo_->currentData().toString();
+    proxyModel_->setExtensionFilter(extension);
+    entryStatusLabel_->setText(
+        tr("Entries: %1").arg(proxyModel_->rowCount()));
+}
+
+void MainWindow::rebuildExtensionFilter()
+{
+    const QString previous = extensionFilterCombo_->currentData().toString();
+    QSet<QString> extensions;
+
+    QAbstractItemModel *source = proxyModel_->sourceModel();
+
+    if (source != nullptr)
+    {
+        for (int row = 0; row < source->rowCount(); row++)
+        {
+            const QString type = source->index(row, 1).data(Qt::DisplayRole).toString().trimmed();
+            if (!type.isEmpty())
+            {
+                extensions.insert(type);
+            }
+        }
+    }
+
+    QList<QString> sorted = extensions.values();
+    std::sort(sorted.begin(), sorted.end(), [](const QString &a, const QString &b)
+              { return QString::compare(a, b, Qt::CaseInsensitive) < 0; });
+
+    extensionFilterCombo_->blockSignals(true);
+    extensionFilterCombo_->clear();
+    extensionFilterCombo_->addItem(tr("All extensions"), QString());
+
+    for (const QString &ext : sorted)
+    {
+        extensionFilterCombo_->addItem(ext, ext);
+    }
+
+    int index = extensionFilterCombo_->findData(previous);
+    if (index < 0)
+    {
+        index = 0;
+    }
+
+    extensionFilterCombo_->setCurrentIndex(index);
+    extensionFilterCombo_->blockSignals(false);
+    proxyModel_->setExtensionFilter(extensionFilterCombo_->currentData().toString());
+}
+
 void MainWindow::refreshViews()
 {
     directoryModel_->refresh();
@@ -345,10 +639,25 @@ void MainWindow::refreshViews()
         directory = fileSystem_.rootDirectory();
     }
 
-    fileModel_->setDirectory(directory);
-    applySort();
-    directoryTreeView_->setCurrentIndex(directoryModel_->indexForDirectory(directory));
-    updatePathDisplay();
+    if (viewMode_ == ViewMode::Category)
+    {
+        showCategoryResults();
+    }
+    else if (viewMode_ == ViewMode::SearchResults)
+    {
+        showSearchResults();
+    }
+    else
+    {
+        fileModel_->setDirectory(directory);
+        proxyModel_->setSourceModel(fileModel_);
+        applySort();
+        rebuildExtensionFilter();
+        directoryTreeView_->setCurrentIndex(directoryModel_->indexForDirectory(directory));
+        updatePathDisplay();
+        updateStatusBar();
+        statusLabel_->setText(tr("Showing directory contents."));
+    }
 }
 
 void MainWindow::setCurrentDirectory(const std::string &directoryPath)
@@ -364,11 +673,6 @@ void MainWindow::setCurrentDirectory(const std::string &directoryPath)
     currentDirectoryPath_ = QString::fromStdString(resolver.canonicalPath(directory));
     selectedEntryName_.clear();
     selectedEntryIsLink_ = false;
-}
-
-void MainWindow::applySort()
-{
-    fileModel_->sort(sortColumn_, sortOrder_);
 }
 
 void MainWindow::showProperties()
@@ -550,7 +854,357 @@ bool MainWindow::splitSelectedFileName(QString &baseName, QString &extension) co
 
 std::string MainWindow::selectedDirectoryPath() const
 {
+    if (isSearchMode())
+    {
+        const QModelIndex proxyIndex = fileTableView_->selectionModel() != nullptr
+                                           ? fileTableView_->selectionModel()->currentIndex()
+                                           : QModelIndex();
+
+        if (proxyIndex.isValid())
+        {
+            const QModelIndex sourceIndex = proxyModel_->mapToSource(proxyIndex);
+            const SelectedEntry entry = selectedEntryForRow(sourceIndex.row());
+            const std::string fullPath = entry.fullPath.toStdString();
+            const std::size_t slash = fullPath.find_last_of('/');
+
+            if (slash != std::string::npos && slash > 0)
+            {
+                return trimTrailingSlash(fullPath.substr(0, slash));
+            }
+        }
+    }
+
     return trimTrailingSlash(currentDirectoryPath_.toStdString());
+}
+
+MainWindow::SelectedEntry MainWindow::selectedEntryForRow(int row) const
+{
+    SelectedEntry entry;
+
+    if (row < 0)
+    {
+        return entry;
+    }
+
+    if (isSearchMode())
+    {
+        if (row >= searchModel_->rowCount())
+        {
+            return entry;
+        }
+
+        entry.name = searchModel_->entryNameForRow(row);
+        entry.fullPath = searchModel_->fullPathForRow(row);
+        entry.isLink = false;
+        entry.valid = !entry.fullPath.isEmpty();
+        return entry;
+    }
+
+    if (row >= fileModel_->rowCount())
+    {
+        return entry;
+    }
+
+    entry.name = fileModel_->entryNameForRow(row);
+    entry.isLink = fileModel_->isSymbolicLinkRow(row);
+
+    QString path = currentDirectoryPath_;
+    if (!path.endsWith('/'))
+    {
+        path += '/';
+    }
+    path += entry.name;
+    entry.fullPath = path;
+
+    if (entry.isLink)
+    {
+        entry.linkTarget = QString::fromStdString(fileModel_->targetPathForRow(row));
+    }
+
+    entry.valid = !entry.name.isEmpty();
+    return entry;
+}
+
+bool MainWindow::matchesCategory(const QString &extension, const QString &category)
+{
+    const QString ext = extension.toLower();
+
+    auto in = [&](std::initializer_list<const char *> values)
+    {
+        for (const char *value : values)
+        {
+            if (ext == QString::fromLatin1(value))
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    if (category == QStringLiteral("Code"))
+    {
+        return in({".c", ".cc", ".cpp", ".h", ".hpp", ".cs", ".java", ".js", ".jsx", ".mjs", ".py", ".pyw", ".sql", ".ts", ".tsx", ".sh", ".bash", ".zsh"});
+    }
+    if (category == QStringLiteral("Text"))
+    {
+        return in({".txt", ".md", ".log"});
+    }
+    if (category == QStringLiteral("Data"))
+    {
+        return in({".json", ".xml", ".yml", ".yaml", ".csv", ".ini"});
+    }
+    if (category == QStringLiteral("Web"))
+    {
+        return in({".html", ".htm", ".css"});
+    }
+    if (category == QStringLiteral("Other"))
+    {
+        return !matchesCategory(extension, QStringLiteral("Code")) &&
+               !matchesCategory(extension, QStringLiteral("Text")) &&
+               !matchesCategory(extension, QStringLiteral("Data")) &&
+               !matchesCategory(extension, QStringLiteral("Web"));
+    }
+
+    return false;
+}
+
+std::vector<FileSearchResult> MainWindow::collectCategoryResults(const QString &category) const
+{
+    std::vector<FileSearchResult> results;
+
+    if (category == QStringLiteral("Links"))
+    {
+        std::vector<std::string> pending;
+        pending.push_back("/Root");
+
+        while (!pending.empty())
+        {
+            const std::string dirPath = pending.back();
+            pending.pop_back();
+
+            Directory *directory = fileSystem_.findDirectory(dirPath);
+            if (directory == nullptr)
+            {
+                continue;
+            }
+
+            PathResolver resolver;
+            const std::string canonical = resolver.canonicalPath(directory);
+            const LinkedList<SymbolicLink> *links = fileSystem_.listSymbolicLinks(dirPath);
+
+            if (links != nullptr)
+            {
+                for (int i = 0; i < links->size(); i++)
+                {
+                    const SymbolicLink &link = links->get(i);
+                    // Represent links in search results as a pseudo file entry? skip in this model.
+                    (void)link;
+                }
+            }
+
+            for (Directory *child = directory->firstChild; child != nullptr; child = child->nextSibling)
+            {
+                pending.push_back(canonical == "/" ? ("/" + child->name) : (canonical + "/" + child->name));
+            }
+        }
+
+        // Links are not FileSearchResult file entries; show no file rows but report status.
+        return results;
+    }
+
+    const std::vector<FileSearchResult> all = fileSystem_.listFilesRecursive("/Root");
+
+    for (const FileSearchResult &result : all)
+    {
+        if (result.file == nullptr)
+        {
+            continue;
+        }
+
+        if (matchesCategory(QString::fromStdString(result.file->extension), category))
+        {
+            results.push_back(result);
+        }
+    }
+
+    return results;
+}
+
+std::vector<FileSearchResult> MainWindow::collectAdvancedResults(const FileFilterSpec &spec) const
+{
+    std::vector<FileSearchResult> base = fileSystem_.listFilesRecursive(spec.rootPath.toStdString());
+    std::vector<FileSearchResult> filtered;
+
+    for (const FileSearchResult &result : base)
+    {
+        if (result.file == nullptr)
+        {
+            continue;
+        }
+
+        const QString name = QString::fromStdString(result.file->name + result.file->extension);
+        const QString ext = QString::fromStdString(result.file->extension);
+
+        if (!spec.name.isEmpty() && !name.contains(spec.name, Qt::CaseInsensitive))
+        {
+            continue;
+        }
+
+        if (!spec.extension.isEmpty())
+        {
+            QString wanted = spec.extension;
+            if (!wanted.startsWith('.'))
+            {
+                wanted = "." + wanted;
+            }
+
+            if (ext.compare(wanted, Qt::CaseInsensitive) != 0)
+            {
+                continue;
+            }
+        }
+
+        if (spec.category != QStringLiteral("Any") && spec.category != QStringLiteral("Links"))
+        {
+            if (!matchesCategory(ext, spec.category))
+            {
+                continue;
+            }
+        }
+
+        if (spec.category == QStringLiteral("Links"))
+        {
+            continue;
+        }
+
+        if (result.file->size < spec.minSize)
+        {
+            continue;
+        }
+
+        if (spec.maxSize >= 0 && result.file->size > spec.maxSize)
+        {
+            continue;
+        }
+
+        filtered.push_back(result);
+    }
+
+    return filtered;
+}
+
+void MainWindow::showCategoryResults()
+{
+    const QString category = categoryCombo_->currentText();
+    const std::vector<FileSearchResult> results = collectCategoryResults(category);
+
+    searchModel_->setResults(results);
+    proxyModel_->setSourceModel(searchModel_);
+    applySort();
+    rebuildExtensionFilter();
+    selectedEntryName_.clear();
+    selectedEntryIsLink_ = false;
+    updatePathDisplay();
+    updateStatusBar();
+
+    if (category == QStringLiteral("Links"))
+    {
+        statusLabel_->setText(tr("Links category is not available in search results because links are not file entries. Use the directory view to browse links."));
+    }
+    else
+    {
+        statusLabel_->setText(tr("Category '%1': %2 result(s).").arg(category).arg(proxyModel_->rowCount()));
+    }
+}
+
+void MainWindow::showSearchResults()
+{
+    const QString query = searchLineEdit_->text().trimmed();
+
+    if (query.isEmpty())
+    {
+        statusLabel_->setText(tr("Enter a name or extension to search."));
+        return;
+    }
+
+    std::vector<FileSearchResult> results;
+    const QString extensionQuery = query.startsWith('.') ? query.mid(1) : query;
+    const bool looksLikeExtension = !query.contains(' ') && !query.contains('/') && extensionQuery.size() <= 10;
+
+    if (looksLikeExtension)
+    {
+        results = fileSystem_.searchByExtension(extensionQuery.toStdString());
+    }
+
+    if (results.empty())
+    {
+        results = fileSystem_.searchByName(query.toStdString());
+    }
+
+    viewModeCombo_->blockSignals(true);
+    viewModeCombo_->setCurrentIndex(2);
+    viewModeCombo_->blockSignals(false);
+    setViewMode(ViewMode::SearchResults);
+
+    searchModel_->setResults(results);
+    proxyModel_->setSourceModel(searchModel_);
+    applySort();
+    rebuildExtensionFilter();
+    selectedEntryName_.clear();
+    selectedEntryIsLink_ = false;
+    updatePathDisplay();
+    updateStatusBar();
+    statusLabel_->setText(tr("Search '%1': %2 result(s).").arg(query).arg(proxyModel_->rowCount()));
+}
+
+void MainWindow::showAdvancedFilter()
+{
+    AdvancedFilterDialog dialog(currentDirectoryPath_, this);
+
+    if (dialog.exec() != QDialog::Accepted)
+    {
+        return;
+    }
+
+    const FileFilterSpec spec = dialog.filterSpec();
+
+    if (fileSystem_.findDirectory(spec.rootPath.toStdString()) == nullptr)
+    {
+        statusLabel_->setText(tr("Search root directory not found."));
+        return;
+    }
+
+    const std::vector<FileSearchResult> results = collectAdvancedResults(spec);
+
+    viewModeCombo_->blockSignals(true);
+    viewModeCombo_->setCurrentIndex(2);
+    viewModeCombo_->blockSignals(false);
+    setViewMode(ViewMode::SearchResults);
+
+    searchModel_->setResults(results);
+    proxyModel_->setSourceModel(searchModel_);
+    applySort();
+    rebuildExtensionFilter();
+    selectedEntryName_.clear();
+    selectedEntryIsLink_ = false;
+    updatePathDisplay();
+    updateStatusBar();
+    statusLabel_->setText(tr("Advanced filter: %1 result(s).").arg(proxyModel_->rowCount()));
+}
+
+void MainWindow::clearFilter()
+{
+    searchLineEdit_->clear();
+    extensionFilterCombo_->blockSignals(true);
+    extensionFilterCombo_->setCurrentIndex(0);
+    extensionFilterCombo_->blockSignals(false);
+    proxyModel_->setExtensionFilter(QString());
+    viewModeCombo_->blockSignals(true);
+    viewModeCombo_->setCurrentIndex(0);
+    viewModeCombo_->blockSignals(false);
+    setViewMode(ViewMode::Directory);
+    refreshViews();
+    statusLabel_->setText(tr("Filters cleared."));
 }
 
 void MainWindow::onDirectorySelected(const QModelIndex &index)
@@ -566,8 +1220,21 @@ void MainWindow::onDirectorySelected(const QModelIndex &index)
     currentDirectoryPath_ = QString::fromStdString(resolver.canonicalPath(directory));
     selectedEntryName_.clear();
     selectedEntryIsLink_ = false;
+
+    if (viewMode_ != ViewMode::Directory)
+    {
+        viewModeCombo_->blockSignals(true);
+        viewModeCombo_->setCurrentIndex(0);
+        viewModeCombo_->blockSignals(false);
+        setViewMode(ViewMode::Directory);
+    }
+
     fileModel_->setDirectory(directory);
+    proxyModel_->setSourceModel(fileModel_);
+    applySort();
+    rebuildExtensionFilter();
     updatePathDisplay();
+    updateStatusBar();
 }
 
 void MainWindow::onFileSelected(const QModelIndex &index)
@@ -577,9 +1244,16 @@ void MainWindow::onFileSelected(const QModelIndex &index)
         return;
     }
 
-    selectedEntryName_ = fileModel_->entryNameForRow(index.row());
-    selectedEntryIsLink_ = fileModel_->isSymbolicLinkRow(index.row());
-    updatePathDisplay();
+    const QModelIndex sourceIndex = proxyModel_->mapToSource(index);
+    const SelectedEntry entry = selectedEntryForRow(sourceIndex.row());
+
+    selectedEntryName_ = entry.name;
+    selectedEntryIsLink_ = entry.isLink;
+
+    if (entry.valid)
+    {
+        pathEdit_->setText(entry.fullPath);
+    }
 }
 
 void MainWindow::onFileDoubleClicked(const QModelIndex &index)
@@ -589,16 +1263,26 @@ void MainWindow::onFileDoubleClicked(const QModelIndex &index)
         return;
     }
 
-    if (fileModel_->isSymbolicLinkRow(index.row()))
+    const QModelIndex sourceIndex = proxyModel_->mapToSource(index);
+    const SelectedEntry entry = selectedEntryForRow(sourceIndex.row());
+
+    if (!entry.valid)
     {
-        pathEdit_->setText(QString::fromStdString(fileModel_->targetPathForRow(index.row())));
+        return;
+    }
+
+    if (entry.isLink)
+    {
+        pathEdit_->setText(entry.linkTarget);
         selectedEntryName_.clear();
         selectedEntryIsLink_ = false;
         openEditor();
         return;
     }
 
-    onFileSelected(index);
+    selectedEntryName_ = entry.name;
+    selectedEntryIsLink_ = false;
+    pathEdit_->setText(entry.fullPath);
     openEditor();
 }
 
@@ -651,30 +1335,16 @@ void MainWindow::openEditor()
 
 void MainWindow::createDirectory()
 {
-    QString parentPath = currentDirectoryPath_;
+    CreateEntryDialog dialog(
+        CreateEntryDialog::Kind::Directory, currentDirectoryPath_, this);
 
-    if (!askText(tr("Create Directory"), tr("Parent directory path:"), parentPath))
+    if (dialog.exec() != QDialog::Accepted)
     {
         return;
     }
 
-    QString name;
-
-    if (!askText(tr("Create Directory"), tr("New directory name:"), name))
-    {
-        return;
-    }
-
-    const std::string cleanName = name.trimmed().toStdString();
-
-    if (cleanName.empty() || cleanName == "." || cleanName == ".." ||
-        cleanName.find('/') != std::string::npos)
-    {
-        statusLabel_->setText(tr("Enter a valid directory name without slashes."));
-        return;
-    }
-
-    const std::string parent = trimTrailingSlash(parentPath.trimmed().toStdString());
+    const std::string cleanName = dialog.name().toStdString();
+    const std::string parent = trimTrailingSlash(dialog.parentPath().toStdString());
 
     if (fileSystem_.findDirectory(parent) == nullptr)
     {
@@ -690,14 +1360,15 @@ void MainWindow::createDirectory()
 
 void MainWindow::createFile()
 {
-    QString path = currentDirectoryPath_ + "/";
+    CreateEntryDialog dialog(
+        CreateEntryDialog::Kind::File, currentDirectoryPath_, this);
 
-    if (!askValidatedText(this, tr("Create File"),
-                          tr("New file path with extension:"),
-                          path, validateFilePath))
+    if (dialog.exec() != QDialog::Accepted)
     {
         return;
     }
+
+    const QString path = dialog.parentPath() + "/" + dialog.name();
 
     std::string directoryPath;
     std::string fileName;
@@ -745,6 +1416,14 @@ void MainWindow::deleteSelectedFile()
 
     if (!selectedEntryIsLink_ && splitSelectedFileName(baseName, extension))
     {
+        const QString path = QString::fromStdString(selectedDirectoryPath()) + "/" + selectedEntryName_;
+        DeleteConfirmDialog dialog(path, this);
+
+        if (dialog.exec() != QDialog::Accepted)
+        {
+            return;
+        }
+
         runCommand(
             std::make_shared<DeleteFileCommand>(
                 fileSystem_, selectedDirectoryPath(), baseName.toStdString(), extension.toStdString()),
@@ -757,12 +1436,14 @@ void MainWindow::deleteSelectedFile()
 
 void MainWindow::deleteFileByDialog()
 {
-    QString path = pathEdit_->text();
+    DeleteConfirmDialog dialog(pathEdit_->text().trimmed(), this);
 
-    if (!askText(tr("Delete File"), tr("File path to delete:"), path))
+    if (dialog.exec() != QDialog::Accepted)
     {
         return;
     }
+
+    const QString path = pathEdit_->text().trimmed();
 
     std::string directoryPath;
     std::string fileName;
@@ -781,45 +1462,29 @@ void MainWindow::deleteFileByDialog()
 
 void MainWindow::renameFile()
 {
-    QString currentPath = pathEdit_->text();
-
-    if (!askText(tr("Rename File"), tr("Current file path:"), currentPath))
-    {
-        return;
-    }
+    const QString currentPath = pathEdit_->text().trimmed();
 
     std::string directoryPath;
     std::string fileName;
     std::string extension;
 
-    if (!splitFilePath(currentPath.trimmed().toStdString(), directoryPath, fileName, extension))
+    if (!splitFilePath(currentPath.toStdString(), directoryPath, fileName, extension))
     {
         statusLabel_->setText(tr("Enter a valid current file path."));
         return;
     }
 
-    QString newName = QString::fromStdString(fileName + extension);
+    RenameEntryDialog dialog(QString::fromStdString(fileName + extension), this);
 
-    if (!askText(tr("Rename File"), tr("New file name with extension:"), newName))
+    if (dialog.exec() != QDialog::Accepted)
     {
-        return;
-    }
-
-    std::string newDirectory;
-    std::string newBase;
-    std::string newExtension;
-
-    if (!splitFilePath(directoryPath + "/" + newName.trimmed().toStdString(),
-                       newDirectory, newBase, newExtension) ||
-        newDirectory != directoryPath)
-    {
-        statusLabel_->setText(tr("Enter a valid new file name with extension."));
         return;
     }
 
     runCommand(
         std::make_shared<RenameFileCommand>(
-            fileSystem_, currentPath.trimmed().toStdString(), newBase, newExtension),
+            fileSystem_, currentPath.toStdString(),
+            dialog.baseName().toStdString(), dialog.extension().toStdString()),
         tr("File renamed. You can undo this operation."));
 }
 

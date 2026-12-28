@@ -1,4 +1,5 @@
 #include "file_list_model.h"
+#include "style_icons.h"
 
 #include "../core/linked_list.h"
 #include "../filesystem/directory.h"
@@ -82,8 +83,39 @@ void FileListModel::rebuildRows()
 
     if (sortColumn_ >= 0 && sortColumn_ < ColumnCount)
     {
-        sort(sortColumn_, sortOrder_);
+        sortRows();
     }
+}
+
+void FileListModel::sortRows()
+{
+    std::stable_sort(rows_.begin(), rows_.end(), [&](const RowRef &a, const RowRef &b)
+                     {
+                         int comparison = 0;
+
+                         if (sortColumn_ == SizeColumn || sortColumn_ == BlocksColumn)
+                         {
+                             const int valueA = a.isLink
+                                 ? 0
+                                 : (sortColumn_ == SizeColumn
+                                        ? directory_->files->get(a.index).size
+                                        : directory_->files->get(a.index).blockCount);
+                             const int valueB = b.isLink
+                                 ? 0
+                                 : (sortColumn_ == SizeColumn
+                                        ? directory_->files->get(b.index).size
+                                        : directory_->files->get(b.index).blockCount);
+
+                             comparison = (valueA > valueB) - (valueA < valueB);
+                         }
+                         else
+                         {
+                             comparison = QString::compare(
+                                 displayText(a, sortColumn_), displayText(b, sortColumn_),
+                                 Qt::CaseInsensitive);
+                         }
+
+                         return sortOrder_ == Qt::AscendingOrder ? comparison < 0 : comparison > 0; });
 }
 
 QString FileListModel::displayText(const RowRef &row, int column) const
@@ -136,34 +168,7 @@ void FileListModel::sort(int column, Qt::SortOrder order)
     sortOrder_ = order;
 
     beginResetModel();
-
-    std::stable_sort(rows_.begin(), rows_.end(), [&](const RowRef &a, const RowRef &b)
-                     {
-                         int comparison = 0;
-
-                         if (column == SizeColumn || column == BlocksColumn)
-                         {
-                             const int valueA = a.isLink
-                                 ? 0
-                                 : (column == SizeColumn
-                                        ? directory_->files->get(a.index).size
-                                        : directory_->files->get(a.index).blockCount);
-                             const int valueB = b.isLink
-                                 ? 0
-                                 : (column == SizeColumn
-                                        ? directory_->files->get(b.index).size
-                                        : directory_->files->get(b.index).blockCount);
-
-                             comparison = (valueA > valueB) - (valueA < valueB);
-                         }
-                         else
-                         {
-                             comparison = QString::compare(
-                                 displayText(a, column), displayText(b, column), Qt::CaseInsensitive);
-                         }
-
-                         return order == Qt::AscendingOrder ? comparison < 0 : comparison > 0; });
-
+    sortRows();
     endResetModel();
 }
 
@@ -222,6 +227,11 @@ QVariant FileListModel::data(const QModelIndex &index, int role) const
 
     const RowRef &ref = rows_[index.row()];
     const int column = index.column();
+
+    if (role == Qt::DecorationRole && column == NameColumn)
+    {
+        return style_icons::icon(ref.isLink ? style_icons::Role::Link : style_icons::Role::File);
+    }
 
     if (role == Qt::ToolTipRole && ref.isLink && column == NameColumn)
     {

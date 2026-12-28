@@ -21,11 +21,11 @@ IntelliFS simulates a file system entirely in memory. It stores directories, fil
 
 The host filesystem is never touched. Virtual disk contents are lost when the application closes; saving to real disk is planned for milestone M7.1.
 
-The long-term feature set includes file and folder operations, block storage, search, a text editor, undo and redo, symbolic links with cycle detection, a recycle bin, and persistence. The sections below describe what exists today, not the full plan.
+The application provides a Qt main window with a directory tree, file table, toolbar and context menus, a UTF-8 text editor for any text or source file with syntax highlighting, undo and redo for file commands, symbolic links with cycle detection, and a recycle bin.
 
 ## Current Status
 
-Status is current as of 26 December 2026. `main` contains milestones through M3.1. Later work lives on `rehan`, `feature/M4.2-command-pattern` and `feature/M5.1-symbolic-links` until it is merged.
+Status is current as of 28 December 2026. `main` contains milestones through M3.1. Later milestones live on feature branches while their pull requests are open: PR #15 (M5.2), PR #16 (M6.1) and PR #17 (M6.2, Rehan's half).
 
 | Milestone  | Deliverable                                                                       | Status                                                                |
 | ---------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
@@ -34,11 +34,14 @@ Status is current as of 26 December 2026. `main` contains milestones through M3.
 | M2.1       | All seven data structures with tests                                              | Complete, merged                                                      |
 | M2.2       | `FileSystem` facade with PIMPL, block manager, file index, directory file lists | Complete, merged                                                      |
 | M3.1       | Path resolution, file and directory CRUD, rename, copy, move, block storage tests | Complete, merged                                                      |
-| M3.2       | BFS name and extension search, recursive listing                                  | Implemented on working branch, pending merge                          |
-| M4.1       | Qt text editor for `.txt` files, UTF-8 content, block-backed read and write     | Implemented on working branch, pending merge                          |
-| M4.2       | Command classes with execute and undo                                             | Partial: five commands and tests exist; undo and redo UI is not wired |
-| M5.1       | Symbolic links with DFS cycle detection and link-aware operations                 | Implemented on `feature/M5.1-symbolic-links`, pending merge         |
-| M5.2 to M9 | Recycle bin, full UI, persistence, integration, documentation                     | Not started                                                           |
+| M3.2       | BFS name and extension search, recursive listing                                  | Complete, on feature branches, pending merge                           |
+| M4.1       | Qt text editor, UTF-8 content, block-backed read and write, syntax highlighting | Complete, on feature branches, pending merge                           |
+| M4.2       | Command classes with execute and undo, plus undo/redo UI                          | Complete, on feature branches, pending merge                           |
+| M5.1       | Symbolic links with DFS cycle detection and link-aware operations                 | Complete, on feature branches, pending merge                           |
+| M5.2       | Recycle bin backend with restore, permanent delete and block freeing              | Complete, PR #15 open                                                  |
+| M6.1       | Main window, file browser UI, context menus, dialogs, icons, status bar            | Complete, PR #16 open                                                  |
+| M6.2       | Properties, sorting and filtering UI                                              | Complete, PR #17 open                                                  |
+| M7.1 to M9 | Persistence, integration, documentation                                           | Not started                                                           |
 
 ## Architecture
 
@@ -51,13 +54,14 @@ Filesystem components (src/filesystem)
                 |
 FileSystem facade (src/filesystem/file_system*.cpp)
     PIMPL, CRUD, search, path resolution, block-backed content access,
-    symbolic links with Graph cycle detection
+    symbolic links with Graph cycle detection, recycle bin
                 |
 Commands (src/commands)
-    Command interface, create / delete / rename / copy / move commands
+    Command interface, CommandHistory, create / delete / rename / copy / move commands
                 |
 Qt UI (src/ui)
-    MainWindow, TextEditorWidget
+    MainWindow, DirectoryTreeModel, FileListModel, Entry dialogs,
+    FilePropertiesDialog, style icons, TextEditorWidget
 ```
 
 `FileSystem` hides its implementation behind a `std::unique_ptr<Impl>` (PIMPL). `Impl` owns a `BlockManager`, a `NaryTree`, a `FileIndex` and a `Graph` for symbolic link cycle detection. `BlockManager` is the authority for file content. `FileNode.content` is a synchronized cache refreshed on read and write.
@@ -67,10 +71,14 @@ Qt UI (src/ui)
 - **Core structures:** `array.h`, `linked_list.h`, `hash_map.h` with separate chaining and rehash, `stack.h`, `queue.h`, `graph.h` with adjacency lists, BFS and DFS cycle detection, `nary_tree.h`.
 - **Virtual disk:** `block_manager.h` uses 64-byte blocks. Writes reuse existing blocks when content fits, extend the contiguous run when possible, and relocate to another free run before releasing old blocks. Failed growth leaves the original file untouched.
 - **Indexing and paths:** `file_index.h` maps canonical paths to `FileNode*` using `HashMap`. `path_resolver.h` handles absolute and relative paths, `.`, `..`, repeated slashes and an optional `Root` prefix.
-- **FileSystem API:** create, delete, rename, copy and move for files and directories; directory listing; BFS search by name and extension; recursive listing; block-backed `readFileContent` and `writeFileContent`.
-- **Symbolic links:** `symbolic_link.h` and `file_system_symbolic_link.cpp` support file links, directory links and link chains. `Graph` detects cycles before an edge is added. Reading and writing through a link operates on the target's blocks. Directory operations on subtrees containing links are rejected.
-- **Command pattern:** `command.h` declares `execute()` and `undo()`. Concrete commands store the state required to reverse their own operation. Five file commands are implemented and tested.
-- **Qt interface:** `MainWindow` keeps the main `IntelliFS` window with a path field and an "Open Text Editor" button. `TextEditorWidget` edits `.txt` files in UTF-8, has a Save button, and prompts Save, Discard or Cancel when closed with unsaved changes.
+- **FileSystem API:** create, delete, rename, copy and move for files and directories; directory listing; BFS search by name and extension; recursive listing; block-backed `readFileContent` and `writeFileContent`; symbolic links; recycle bin.
+- **Command pattern:** `command.h` declares `execute()` and `undo()`. `CommandHistory` manages undo/redo stacks. Five file commands are implemented and tested; `MainWindow` wires them to toolbar actions and Ctrl+Z / Ctrl+Y shortcuts.
+- **Qt interface:**
+  - `MainWindow` with a path field, status bar, directory tree (`QTreeView`), file table (`QTableView`), toolbar and right-click context menus on both views.
+  - `DirectoryTreeModel` and `FileListModel` show directory, file and symbolic-link icons from `style_icons.h` using `QStyle::standardIcon`.
+  - Dedicated dialogs for creating directories/files (`CreateEntryDialog`, any valid file extension), renaming files (`RenameEntryDialog`) and confirming deletion (`DeleteConfirmDialog`).
+  - `TextEditorWidget` opens and saves any file as UTF-8 text, highlights C/C++, Python, Java, JavaScript/TypeScript, C#, JSON, HTML/XML, SQL and Bash using `CodeSyntaxHighlighter`, falls back to Plain Text for other extensions, has a Save button, and prompts Save, Discard or Cancel when closed with unsaved changes.
+  - Status bar shows transient operation messages plus real disk usage and current directory entry count.
 
 ## Building and Running
 
@@ -90,11 +98,11 @@ cmake -S . -B build -DQt6_DIR=/usr/lib/x86_64-linux-gnu/cmake/Qt6
 
 In VS Code, use the CMake Tools extension to configure and build. Do not run `main.cpp` with Code Runner, because Code Runner does not pass Qt include paths or link the project libraries.
 
-The application opens the `IntelliFS` main window. The default file path is `/Root/Documents/notes.txt`, seeded on startup with sample text. Click **Open Text Editor** to open the editor as a separate window bound to the same `FileSystem` instance.
+The application opens the `IntelliFS` main window. The default file path is `/Root/Documents/notes.txt`, seeded on startup with sample text. Select **Documents** in the left tree to see its files in the right table. Right-click the tree or file table for context menus. Click **Open Editor** or double-click a file to open the text editor as a separate window bound to the same `FileSystem` instance.
 
 ## Testing
 
-CMake builds two static libraries (`intellifs_filesystem` and `intellifs_commands`), the GUI target and 22 test executables. Run the full suite with:
+CMake builds two static libraries (`intellifs_filesystem` and `intellifs_commands`), the GUI target and 25 test executables. Run the full suite with:
 
 ```bash
 ctest --test-dir build --output-on-failure
@@ -110,15 +118,23 @@ To run one test directly:
 
 Each test program has its own `main()` and uses `assert`. A passing test exits with code 0.
 
+### M6.1 verification
+
+- Build: `cmake --build build` succeeded.
+- Tests: `ctest --test-dir build` passed 25/25.
+- Offscreen launch: `timeout 3s env QT_QPA_PLATFORM=offscreen ./build/IntelliFS` ran until timeout (exit 124).
+- Focused offscreen checks passed for: all 17 icon roles and 11 toolbar action icons being non-null, decoration roles on both models, `CreateEntryDialog`, `RenameEntryDialog` and `DeleteConfirmDialog` validation, context menu contents on file rows, link rows, empty table area and directory tree rows, status bar disk/entry/sort labels matching `FileSystem`, sorting with decoration icons, and editor open/save plus syntax highlighting for `.cpp` and `.py`.
+
 ## Project Structure
 
 ```
 src/
   core/          custom data structures
   filesystem/    blocks, file nodes, directories, index, path resolver,
-                 FileSystem facade, search, symbolic links, internal Impl header
+                 FileSystem facade, search, symbolic links, recycle bin,
+                 internal/ for private Impl header
   commands/      Command interface and concrete file commands
-  ui/            MainWindow and TextEditorWidget
+  ui/            MainWindow, models, dialogs, style icons, text editor
   main.cpp       application entry point
 tests/           standalone unit and integration test programs
 build/           generated CMake output, ignored by Git
@@ -127,10 +143,10 @@ build/           generated CMake output, ignored by Git
 ## Known Limitations
 
 - Virtual disk contents are not persisted to the host filesystem.
-- Undo and redo are not connected to the UI yet. No `CommandManager`, undo stack, redo stack or keyboard shortcuts exist.
-- Only file operations have command classes. Directory operations do not.
-- The UI has no file chooser, file browser, context menus or Ctrl+S shortcut.
+- Only file operations have command classes and undo/redo support. Directory operations do not.
+- The UI has no extension filter, category view, search results display or advanced filter dialog (Azlan's M6.2 half).
 - Search is BFS over the directory tree, using `FileIndex` only to verify consistency. Name search is substring-based and case-insensitive for ASCII.
-- Symbolic links exist in the backend, but the UI has no controls to create or browse them.
+- Symbolic links exist in the backend and have link creation/deletion UI actions, but the directory tree does not display links as separate nodes.
 - Directory rename, move and copy are blocked when the subtree contains symbolic links. Deleting such a directory is supported and cleans up its link graph edges.
-- Recycle bin, sorting and save/load are not implemented.
+- Icon roles use the closest `QStyle::standardIcon` pixmap available in the active Qt style; a few roles such as Rename and Copy reuse general-purpose icons.
+- Syntax highlighting is keyword, string, number and comment based; unrecognised extensions open as Plain Text.

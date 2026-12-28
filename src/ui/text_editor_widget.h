@@ -3,6 +3,7 @@
 #include <QWidget>
 #include <string>
 
+class CodeSyntaxHighlighter;
 class FileSystem;
 class QCloseEvent;
 class QLabel;
@@ -32,12 +33,11 @@ protected:
     void closeEvent(QCloseEvent *event) override;
 
 private:
-    static bool isTxtExtension(const std::string &extension);
-
     FileSystem &fileSystem_;
     std::string currentFilePath_;
 
     QPlainTextEdit *editor_;
+    CodeSyntaxHighlighter *highlighter_;
     QLabel *filePathLabel_;
     QLabel *statusLabel_;
     QPushButton *saveButton_;

@@ -1,4 +1,5 @@
 #include "text_editor_widget.h"
+#include "code_syntax_highlighter.h"
 #include "redo_text_edit.h"
 
 #include "../filesystem/file_system.h"
@@ -13,9 +14,6 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 
-#include <cctype>
-#include <cstddef>
-
 TextEditorWidget::TextEditorWidget(
     FileSystem &fileSystem,
     const std::string &filePath,
@@ -23,6 +21,7 @@ TextEditorWidget::TextEditorWidget(
     : QWidget(parent),
       fileSystem_(fileSystem),
       editor_(new RedoTextEdit(this)),
+      highlighter_(new CodeSyntaxHighlighter(editor_->document())),
       filePathLabel_(new QLabel(this)),
       statusLabel_(new QLabel(this)),
       saveButton_(new QPushButton(tr("Save"), this))
@@ -57,21 +56,6 @@ TextEditorWidget::TextEditorWidget(
     openFile(filePath);
 }
 
-bool TextEditorWidget::isTxtExtension(
-    const std::string &extension)
-{
-    std::string normalized = extension;
-
-    for (char &character : normalized)
-    {
-        character = static_cast<char>(
-            std::tolower(
-                static_cast<unsigned char>(character)));
-    }
-
-    return normalized == ".txt";
-}
-
 bool TextEditorWidget::openFile(
     const std::string &filePath)
 {
@@ -87,13 +71,6 @@ bool TextEditorWidget::openFile(
     if (file == nullptr)
     {
         statusLabel_->setText(tr("File not found."));
-        return false;
-    }
-
-    if (!isTxtExtension(file->extension))
-    {
-        statusLabel_->setText(
-            tr("Only .txt files are supported."));
         return false;
     }
 
@@ -113,6 +90,9 @@ bool TextEditorWidget::openFile(
 
     editor_->document()->setModified(false);
 
+    highlighter_->setLanguageFromExtension(
+        QString::fromStdString(file->extension));
+
     currentFilePath_ = filePath;
 
     filePathLabel_->setText(
@@ -120,7 +100,8 @@ bool TextEditorWidget::openFile(
             filePath.data(),
             static_cast<qsizetype>(filePath.size())));
 
-    statusLabel_->setText(tr("File opened."));
+    statusLabel_->setText(
+        tr("File opened (%1).").arg(highlighter_->languageName()));
     saveButton_->setEnabled(true);
 
     return true;
@@ -213,6 +194,7 @@ void TextEditorWidget::clearOpenFile()
 {
     editor_->clear();
     editor_->document()->setModified(false);
+    highlighter_->setLanguageFromExtension(QString());
     currentFilePath_.clear();
     filePathLabel_->clear();
     saveButton_->setEnabled(false);

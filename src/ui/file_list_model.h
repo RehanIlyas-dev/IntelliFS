@@ -55,5 +55,6 @@ private:
     int fileCount() const;
     int linkCount() const;
     void rebuildRows();
+    void sortRows();
     QString displayText(const RowRef &row, int column) const;
 };
