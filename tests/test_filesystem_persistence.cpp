@@ -120,6 +120,8 @@ int main()
         assert(original.createDirectory("/Root/Documents", "Reports") != nullptr);
         assert(original.createDirectory("/Root", "Archive") != nullptr);
         assert(original.createDirectory("/Root/Archive", "Nested") != nullptr);
+        assert(original.createDirectory("/Root", "EmptyOnly") != nullptr);
+        assert(original.createDirectory("/Root/EmptyOnly", "Deep") != nullptr);
 
         const std::string largeContent =
             std::string(64, 'A') + std::string(64, 'B') + std::string(29, 'C');
@@ -131,6 +133,8 @@ int main()
             "/Root/Documents", "notes-link", "/Root/Documents/notes.txt"));
         assert(original.moveToRecycleBin("/Root/Archive"));
         assert(original.moveToRecycleBin("/Root/Documents/trash.txt"));
+        assert(original.moveToRecycleBin("/Root/EmptyOnly"));
+        // The count represents files; the directory-only item is checked separately.
         assert(original.recycleBinEntryCount() == 2);
 
         std::string error;
@@ -143,6 +147,7 @@ int main()
         assert(restored.findDirectory("/Root/Documents/Reports") != nullptr);
         assert(restored.findDirectory("/Root/Archive") == nullptr);
         assert(findRecycleBinDirectory(restored, "/RecycleBin/Root/Archive/Nested") != nullptr);
+        assert(findRecycleBinDirectory(restored, "/RecycleBin/Root/EmptyOnly/Deep") != nullptr);
         assert(restored.recycleBinEntryCount() == 2);
 
         std::string content;
@@ -157,6 +162,10 @@ int main()
         const LinkedList<SymbolicLink> *links =
             restored.listSymbolicLinks("/Root/Documents");
         assert(links != nullptr && links->size() == 1);
+
+        assert(restored.restoreFromRecycleBin("/RecycleBin/Root/EmptyOnly"));
+        assert(restored.findDirectory("/Root/EmptyOnly") != nullptr);
+        assert(restored.findDirectory("/Root/EmptyOnly/Deep") != nullptr);
 
         assert(restored.restoreFromRecycleBin("/RecycleBin/Root/Archive"));
         assert(restored.findDirectory("/Root/Archive/Nested") != nullptr);
@@ -208,6 +217,32 @@ int main()
 
         // The primary metadata remains valid; only the primary block snapshot is damaged.
         corruptLastByte(disk);
+
+        FileSystem recovered(8);
+        bool usedBackup = false;
+        assert(recovered.loadState(meta.string(), disk.string(), &usedBackup, &error));
+        assert(usedBackup);
+
+        std::string content;
+        assert(recovered.readFileContent("/Root/note.txt", content));
+        assert(content == "version-one");
+    }
+
+    // A corrupt metadata primary must restore the matching metadata+block backup pair.
+    {
+        const std::filesystem::path meta = directory / "metadata-only-corruption.meta";
+        const std::filesystem::path disk = directory / "metadata-only-corruption.blocks";
+
+        FileSystem original(8);
+        assert(original.createFile("/Root", "note", ".txt", "version-one") != nullptr);
+
+        std::string error;
+        assert(original.saveState(meta.string(), disk.string(), &error));
+        assert(original.writeFileContent("/Root/note.txt", "version-two"));
+        assert(original.saveState(meta.string(), disk.string(), &error));
+
+        // The primary block file remains valid; only the primary metadata is damaged.
+        corruptLastByte(meta);
 
         FileSystem recovered(8);
         bool usedBackup = false;
