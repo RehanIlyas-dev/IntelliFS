@@ -183,7 +183,7 @@ namespace
         Metadata m;
         m.capacity = static_cast<std::uint32_t>(fs.diskCapacity());
         collectTree(fs, fs.rootDirectory(), 0, "/Root", m);
-        collectTree(fs, fs.recycleBinRoot(), 1, "/RecycleBin");
+        collectTree(fs, fs.recycleBinRoot(), 1, "/RecycleBin", m);
 
         std::sort(m.directories.begin(), m.directories.end(),
                   [](const DirectoryRecord &a, const DirectoryRecord &b)
