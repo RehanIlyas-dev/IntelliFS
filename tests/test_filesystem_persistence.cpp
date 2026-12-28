@@ -1,0 +1,164 @@
+#include <cassert>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+
+#include "../src/filesystem/file_system.h"
+#include "../src/filesystem/symbolic_link.h"
+#include "../src/core/linked_list.h"
+
+namespace
+{
+    std::filesystem::path makeDirectory()
+    {
+        const std::filesystem::path path =
+            std::filesystem::temp_directory_path() / "intellifs_m71_state_tests";
+        std::error_code error;
+        std::filesystem::remove_all(path, error);
+        error.clear();
+        std::filesystem::create_directories(path, error);
+        assert(!error);
+        return path;
+    }
+
+    void corruptLastByte(const std::filesystem::path &path)
+    {
+        std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
+        assert(file.is_open());
+        file.seekg(-1, std::ios::end);
+        char byte = '\0';
+        file.read(&byte, 1);
+        assert(file);
+        byte = static_cast<char>(byte ^ 0x7f);
+        file.seekp(-1, std::ios::end);
+        file.write(&byte, 1);
+        file.flush();
+        assert(file);
+    }
+}
+
+int main()
+{
+    const std::filesystem::path directory = makeDirectory();
+    const std::filesystem::path metadata = directory / "filesystem.meta";
+    const std::filesystem::path blocks = directory / "disk.blocks";
+
+    // Full restart round trip for directories, files, links and Recycle Bin state.
+    {
+        FileSystem original(24);
+        assert(original.createDirectory("/Root", "Documents") != nullptr);
+        assert(original.createDirectory("/Root/Documents", "Reports") != nullptr);
+        assert(original.createDirectory("/Root", "Archive") != nullptr);
+        assert(original.createDirectory("/Root/Archive", "Nested") != nullptr);
+
+        const std::string largeContent =
+            std::string(64, 'A') + std::string(64, 'B') + std::string(29, 'C');
+        assert(original.createFile("/Root/Documents", "notes", ".txt", largeContent) != nullptr);
+        assert(original.createFile("/Root/Documents", "empty", ".txt", "") != nullptr);
+        assert(original.createFile("/Root/Archive/Nested", "old", ".txt", "Archived text") != nullptr);
+        assert(original.createFile("/Root/Documents", "trash", ".txt", "Trash text") != nullptr);
+        assert(original.createSymbolicLink(
+            "/Root/Documents", "notes-link", "/Root/Documents/notes.txt"));
+        assert(original.moveToRecycleBin("/Root/Archive"));
+        assert(original.moveToRecycleBin("/Root/Documents/trash.txt"));
+        assert(original.recycleBinEntryCount() == 2);
+
+        std::string error;
+        assert(original.saveState(metadata.string(), blocks.string(), &error));
+
+        FileSystem restored(24);
+        bool recovered = true;
+        assert(restored.loadState(metadata.string(), blocks.string(), &recovered, &error));
+        assert(!recovered);
+        assert(restored.findDirectory("/Root/Documents/Reports") != nullptr);
+        assert(restored.findDirectory("/Root/Archive") == nullptr);
+        assert(restored.findDirectory("/RecycleBin/Root/Archive/Nested") != nullptr);
+        assert(restored.recycleBinEntryCount() == 2);
+
+        std::string content;
+        assert(restored.readFileContent("/Root/Documents/notes.txt", content));
+        assert(content == largeContent);
+        assert(restored.readFileContent("/Root/Documents/empty.txt", content));
+        assert(content.empty());
+
+        std::string target;
+        assert(restored.resolveSymbolicLink("/Root/Documents/notes-link", target));
+        assert(target == "/Root/Documents/notes.txt");
+        const LinkedList<SymbolicLink> *links =
+            restored.listSymbolicLinks("/Root/Documents");
+        assert(links != nullptr && links->size() == 1);
+
+        assert(restored.restoreFromRecycleBin("/RecycleBin/Root/Archive"));
+        assert(restored.findDirectory("/Root/Archive/Nested") != nullptr);
+        assert(restored.readFileContent("/Root/Archive/Nested/old.txt", content));
+        assert(content == "Archived text");
+        assert(restored.restoreFromRecycleBin("/RecycleBin/Root/Documents/trash.txt"));
+        assert(restored.readFileContent("/Root/Documents/trash.txt", content));
+        assert(content == "Trash text");
+        assert(restored.recycleBinEntryCount() == 0);
+    }
+
+    // Corrupt current metadata and block files; load must use the paired old backup.
+    {
+        const std::filesystem::path meta = directory / "recovery.meta";
+        const std::filesystem::path disk = directory / "recovery.blocks";
+        FileSystem original(8);
+        assert(original.createFile("/Root", "note", ".txt", "version-one") != nullptr);
+        std::string error;
+        assert(original.saveState(meta.string(), disk.string(), &error));
+        assert(original.writeFileContent("/Root/note.txt", "version-two"));
+        assert(original.saveState(meta.string(), disk.string(), &error));
+        assert(std::filesystem::exists(meta.string() + ".bak"));
+        assert(std::filesystem::exists(disk.string() + ".bak"));
+        corruptLastByte(meta);
+        corruptLastByte(disk);
+
+        FileSystem recovered(8);
+        bool usedBackup = false;
+        assert(recovered.loadState(meta.string(), disk.string(), &usedBackup, &error));
+        assert(usedBackup);
+        std::string content;
+        assert(recovered.readFileContent("/Root/note.txt", content));
+        assert(content == "version-one");
+    }
+
+    // Bad saves without usable backups do not partially replace an existing live filesystem.
+    {
+        const std::filesystem::path meta = directory / "bad.meta";
+        const std::filesystem::path disk = directory / "bad.blocks";
+        FileSystem source(4);
+        assert(source.createFile("/Root", "saved", ".txt", "saved") != nullptr);
+        std::string error;
+        assert(source.saveState(meta.string(), disk.string(), &error));
+        corruptLastByte(meta);
+
+        FileSystem receiver(4);
+        assert(receiver.createFile("/Root", "live", ".txt", "keep this data") != nullptr);
+        bool recovered = false;
+        assert(!receiver.loadState(meta.string(), disk.string(), &recovered, &error));
+        assert(!error.empty());
+        std::string content;
+        assert(receiver.readFileContent("/Root/live.txt", content));
+        assert(content == "keep this data");
+    }
+
+    // Disk capacity mismatch is rejected.
+    {
+        const std::filesystem::path meta = directory / "capacity.meta";
+        const std::filesystem::path disk = directory / "capacity.blocks";
+        FileSystem source(4);
+        assert(source.createFile("/Root", "a", ".txt", "data") != nullptr);
+        std::string error;
+        assert(source.saveState(meta.string(), disk.string(), &error));
+        FileSystem different(5);
+        bool recovered = false;
+        assert(!different.loadState(meta.string(), disk.string(), &recovered, &error));
+        assert(!error.empty());
+    }
+
+    std::error_code cleanupError;
+    std::filesystem::remove_all(directory, cleanupError);
+    std::cout << "All integrated filesystem persistence tests passed.\n";
+    return 0;
+}

@@ -423,7 +423,7 @@ namespace
             return false;
         }
 
-        if (manifestHash != expectedManifest)
+        if (expectedManifest != 0 && manifestHash != expectedManifest)
         {
             errorMessage = "The snapshot does not match the restored filesystem metadata.";
             return false;
@@ -667,17 +667,16 @@ bool FileSystem::saveDiskContents(const std::string &filePath,
         std::vector<Block> previousSnapshot;
         std::string previousError;
 
-        if (readSnapshot(path, diskCapacity(), manifestHash,
-                         previousSnapshot, previousError) &&
-            validateSnapshotLayout(*this, previousSnapshot, entries,
-                                   nullptr, previousError))
+        // Preserve a structurally valid previous generation even when its metadata
+        // layout differs from the state currently being saved. loadState() validates
+        // the metadata/block pair by fingerprint during recovery.
+        if (readSnapshot(path, diskCapacity(), 0, previousSnapshot, previousError))
         {
             std::error_code copyError;
             std::filesystem::copy_file(
                 path, backupPath,
                 std::filesystem::copy_options::overwrite_existing,
                 copyError);
-
             if (copyError)
             {
                 setError(errorMessage,

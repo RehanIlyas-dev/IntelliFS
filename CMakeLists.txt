@@ -20,6 +20,7 @@ add_library(intellifs_filesystem STATIC
   src/filesystem/file_system_symbolic_link.cpp
   src/filesystem/file_system_recycle_bin.cpp
   src/filesystem/file_system_persistence.cpp
+  src/filesystem/file_system_metadata.cpp
 )
 
 add_library(intellifs_commands STATIC
@@ -186,3 +187,6 @@ add_test(
 add_test(NAME symbolic_links COMMAND test_symbolic_links)
 add_test(NAME recycle_bin COMMAND test_recycle_bin)
 add_test(NAME disk_content_persistence COMMAND test_disk_content_persistence)
+add_executable(test_filesystem_persistence tests/test_filesystem_persistence.cpp)
+target_link_libraries(test_filesystem_persistence PRIVATE intellifs_filesystem)
+add_test(NAME filesystem_persistence COMMAND test_filesystem_persistence)

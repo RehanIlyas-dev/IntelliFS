@@ -34,6 +34,8 @@ class MainWindow final : public QMainWindow
 
 public:
     explicit MainWindow(FileSystem &fileSystem, QWidget *parent = nullptr);
+    void setPersistenceFiles(const std::string &metadataPath,
+                             const std::string &blockContentsPath);
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -158,4 +160,6 @@ private:
     int sortColumn_;
     Qt::SortOrder sortOrder_;
     ViewMode viewMode_;
+    std::string metadataPersistencePath_;
+    std::string blockPersistencePath_;
 };

@@ -73,6 +73,21 @@ public:
                           bool *recoveredFromBackup = nullptr,
                           std::string *errorMessage = nullptr);
 
+    // M7.1 Rehan part: directory/file/link metadata serialization.
+    bool saveMetadata(const std::string &filePath,
+                      std::string *errorMessage = nullptr) const;
+    bool loadMetadata(const std::string &filePath,
+                      std::string *errorMessage = nullptr);
+
+    // M7.1 integrated startup/shutdown save and restore.
+    bool saveState(const std::string &metadataPath,
+                   const std::string &blockContentsPath,
+                   std::string *errorMessage = nullptr) const;
+    bool loadState(const std::string &metadataPath,
+                   const std::string &blockContentsPath,
+                   bool *recoveredFromBackup = nullptr,
+                   std::string *errorMessage = nullptr);
+
     // File content access
     bool readFileContent(const std::string &filePath, std::string &content) const;
     bool writeFileContent(const std::string &filePath, const std::string &content);
