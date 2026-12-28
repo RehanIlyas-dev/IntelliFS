@@ -75,4 +75,12 @@ public:
     bool isSymbolicLink(const std::string &linkPath) const;
     bool resolveSymbolicLink(const std::string &linkPath, std::string &resolvedTargetPath) const;
     const LinkedList<SymbolicLink> *listSymbolicLinks(const std::string &directoryPath) const;
+
+    // Recycle bin
+    bool moveToRecycleBin(const std::string &path);
+    bool restoreFromRecycleBin(const std::string &binPath);
+    bool permanentlyDeleteFromRecycleBin(const std::string &binPath);
+    bool emptyRecycleBin();
+    const Directory *recycleBinRoot() const;
+    int recycleBinEntryCount() const;
 };

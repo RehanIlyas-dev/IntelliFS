@@ -207,3 +207,18 @@ void TextEditorWidget::closeEvent(QCloseEvent *event)
 
     event->ignore();
 }
+
+void TextEditorWidget::clearOpenFile()
+{
+    editor_->clear();
+    editor_->document()->setModified(false);
+    currentFilePath_.clear();
+    filePathLabel_->clear();
+    saveButton_->setEnabled(false);
+    statusLabel_->setText(tr("No file is open."));
+}
+
+QString TextEditorWidget::statusText() const
+{
+    return statusLabel_->text();
+}

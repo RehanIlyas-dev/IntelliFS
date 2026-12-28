@@ -25,35 +25,35 @@
 
 namespace
 {
-bool splitFilePath(
-    const std::string &path,
-    std::string &directoryPath,
-    std::string &fileName,
-    std::string &extension)
-{
-    const std::size_t slash = path.find_last_of('/');
-    if (slash == std::string::npos || slash + 1 >= path.size())
+    bool splitFilePath(
+        const std::string &path,
+        std::string &directoryPath,
+        std::string &fileName,
+        std::string &extension)
     {
-        return false;
+        const std::size_t slash = path.find_last_of('/');
+        if (slash == std::string::npos || slash + 1 >= path.size())
+        {
+            return false;
+        }
+
+        const std::string fullName = path.substr(slash + 1);
+        const std::size_t dot = fullName.find_last_of('.');
+        if (dot == std::string::npos || dot == 0 || dot + 1 >= fullName.size())
+        {
+            return false;
+        }
+
+        directoryPath = path.substr(0, slash);
+        fileName = fullName.substr(0, dot);
+        extension = fullName.substr(dot);
+        return !directoryPath.empty();
     }
 
-    const std::string fullName = path.substr(slash + 1);
-    const std::size_t dot = fullName.find_last_of('.');
-    if (dot == std::string::npos || dot == 0 || dot + 1 >= fullName.size())
+    QString askForText(QWidget *parent, const QString &title, const QString &label, bool *accepted)
     {
-        return false;
+        return QInputDialog::getText(parent, title, label, QLineEdit::Normal, QString(), accepted);
     }
-
-    directoryPath = path.substr(0, slash);
-    fileName = fullName.substr(0, dot);
-    extension = fullName.substr(dot);
-    return !directoryPath.empty();
-}
-
-QString askForText(QWidget *parent, const QString &title, const QString &label, bool *accepted)
-{
-    return QInputDialog::getText(parent, title, label, QLineEdit::Normal, QString(), accepted);
-}
 }
 
 MainWindow::MainWindow(FileSystem &fileSystem, QWidget *parent)
@@ -71,6 +71,7 @@ MainWindow::MainWindow(FileSystem &fileSystem, QWidget *parent)
     pathRow->addWidget(filePathEdit_, 1);
 
     auto *openButton = new QPushButton(tr("Open Text Editor"), this);
+    auto *createDirectoryButton = new QPushButton(tr("Create Directory"), this);
     auto *createButton = new QPushButton(tr("Create File"), this);
     auto *deleteButton = new QPushButton(tr("Delete File"), this);
     auto *renameButton = new QPushButton(tr("Rename File"), this);
@@ -81,6 +82,7 @@ MainWindow::MainWindow(FileSystem &fileSystem, QWidget *parent)
     auto *undoButton = new QPushButton(tr("Undo (Ctrl+Z)"), this);
     auto *redoButton = new QPushButton(tr("Redo (Ctrl+Y)"), this);
 
+    operationRow->addWidget(createDirectoryButton);
     operationRow->addWidget(createButton);
     operationRow->addWidget(deleteButton);
     operationRow->addWidget(renameButton);
@@ -99,16 +101,28 @@ MainWindow::MainWindow(FileSystem &fileSystem, QWidget *parent)
 
     statusLabel_->setText(tr("Choose a file path or an operation."));
 
-    connect(openButton, &QPushButton::clicked, this, [this]() { openEditor(); });
-    connect(createButton, &QPushButton::clicked, this, [this]() { createFile(); });
-    connect(deleteButton, &QPushButton::clicked, this, [this]() { deleteFile(); });
-    connect(renameButton, &QPushButton::clicked, this, [this]() { renameFile(); });
-    connect(copyButton, &QPushButton::clicked, this, [this]() { copyFile(); });
-    connect(moveButton, &QPushButton::clicked, this, [this]() { moveFile(); });
-    connect(createLinkButton, &QPushButton::clicked, this, [this]() { createSymbolicLink(); });
-    connect(deleteLinkButton, &QPushButton::clicked, this, [this]() { deleteSymbolicLink(); });
-    connect(undoButton, &QPushButton::clicked, this, [this]() { undoOperation(); });
-    connect(redoButton, &QPushButton::clicked, this, [this]() { redoOperation(); });
+    connect(openButton, &QPushButton::clicked, this, [this]()
+            { openEditor(); });
+    connect(createDirectoryButton, &QPushButton::clicked, this, [this]()
+            { createDirectory(); });
+    connect(createButton, &QPushButton::clicked, this, [this]()
+            { createFile(); });
+    connect(deleteButton, &QPushButton::clicked, this, [this]()
+            { deleteFile(); });
+    connect(renameButton, &QPushButton::clicked, this, [this]()
+            { renameFile(); });
+    connect(copyButton, &QPushButton::clicked, this, [this]()
+            { copyFile(); });
+    connect(moveButton, &QPushButton::clicked, this, [this]()
+            { moveFile(); });
+    connect(createLinkButton, &QPushButton::clicked, this, [this]()
+            { createSymbolicLink(); });
+    connect(deleteLinkButton, &QPushButton::clicked, this, [this]()
+            { deleteSymbolicLink(); });
+    connect(undoButton, &QPushButton::clicked, this, [this]()
+            { undoOperation(); });
+    connect(redoButton, &QPushButton::clicked, this, [this]()
+            { redoOperation(); });
 
     auto *undoShortcut = new QShortcut(QKeySequence::Undo, this);
     auto *redoShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_Y), this);
@@ -116,26 +130,79 @@ MainWindow::MainWindow(FileSystem &fileSystem, QWidget *parent)
     redoShortcut->setContext(Qt::WindowShortcut);
 
     connect(undoShortcut, &QShortcut::activated, this, [this]()
-    {
-        if (editor_ == nullptr || !editor_->isActiveWindow())
+            {
+        if (editor_ != nullptr && editor_->isActiveWindow())
         {
-            undoOperation();
+            statusLabel_->setText(
+                tr("Text editor is active: Ctrl+Z edits text. Focus the main window for file undo."));
+            return;
         }
-    });
+
+        undoOperation(); });
 
     connect(redoShortcut, &QShortcut::activated, this, [this]()
-    {
-        if (editor_ == nullptr || !editor_->isActiveWindow())
+            {
+        if (editor_ != nullptr && editor_->isActiveWindow())
         {
-            redoOperation();
+            statusLabel_->setText(
+                tr("Text editor is active: Ctrl+Y redoes text. Focus the main window for file redo."));
+            return;
         }
-    });
+
+        redoOperation(); });
 }
 
-void MainWindow::showCommandResult(bool success, const QString &successMessage)
+void MainWindow::showCommandResult(
+    bool success,
+    const QString &successMessage,
+    const QString &failureMessage)
 {
+    statusLabel_->setText(success ? successMessage : failureMessage);
+}
+
+void MainWindow::createDirectory()
+{
+    bool accepted = false;
+
+    const QString parentText = askForText(
+        this, tr("Create Directory"),
+        tr("Enter the parent directory path (example: /Root):"), &accepted);
+    if (!accepted)
+    {
+        return;
+    }
+
+    const QString nameText = askForText(
+        this, tr("Create Directory"),
+        tr("Enter the new directory name:"), &accepted);
+    if (!accepted)
+    {
+        return;
+    }
+
+    const std::string name = nameText.trimmed().toStdString();
+
+    if (name.empty() || name == "." || name == ".." || name.find('/') != std::string::npos)
+    {
+        statusLabel_->setText(tr("Enter a valid directory name without slashes."));
+        return;
+    }
+
+    if (fileSystem_.findDirectory(parentText.toStdString()) == nullptr)
+    {
+        statusLabel_->setText(tr("Parent directory not found."));
+        return;
+    }
+
+    if (fileSystem_.createDirectory(parentText.toStdString(), name) == nullptr)
+    {
+        statusLabel_->setText(
+            tr("Could not create directory. The name may already be used by a directory, file or symbolic link."));
+        return;
+    }
+
     statusLabel_->setText(
-        success ? successMessage : tr("Operation failed. Check the file path, name and available disk space."));
+        tr("Directory created. Directory operations are not part of command undo history yet."));
 }
 
 void MainWindow::createFile()
@@ -286,10 +353,48 @@ void MainWindow::copyFile()
         return;
     }
 
+    const std::string source = sourceText.trimmed().toStdString();
+    const std::string destinationDirectory = destinationText.trimmed().toStdString();
+
+    if (fileSystem_.findFile(source) == nullptr)
+    {
+        statusLabel_->setText(tr("Source file not found."));
+        return;
+    }
+
+    if (fileSystem_.findDirectory(destinationDirectory) == nullptr)
+    {
+        statusLabel_->setText(tr("Destination directory not found."));
+        return;
+    }
+
+    std::string sourceDirectory;
+    std::string sourceName;
+    std::string sourceExtension;
+
+    if (splitFilePath(source, sourceDirectory, sourceName, sourceExtension))
+    {
+        const std::string copyBaseName = newNameText.trimmed().isEmpty()
+            ? sourceName
+            : newNameText.trimmed().toStdString();
+
+        const std::string destinationPath = destinationDirectory + "/" + copyBaseName + sourceExtension;
+
+        if (fileSystem_.findFile(destinationPath) != nullptr ||
+            fileSystem_.isSymbolicLink(destinationPath))
+        {
+            statusLabel_->setText(
+                tr("Destination already contains a file or symbolic link with this name."));
+            return;
+        }
+    }
+
     const auto command = std::make_shared<CopyFileCommand>(
-        fileSystem_, sourceText.toStdString(), destinationText.toStdString(),
-        newNameText.toStdString());
-    showCommandResult(commandHistory_.executeCommand(command), tr("File copied. You can undo this operation."));
+        fileSystem_, source, destinationDirectory, newNameText.trimmed().toStdString());
+    showCommandResult(
+        commandHistory_.executeCommand(command),
+        tr("File copied. You can undo this operation."),
+        tr("Copy failed. Check the new name, available disk space and link names."));
 }
 
 void MainWindow::moveFile()
@@ -309,9 +414,44 @@ void MainWindow::moveFile()
         return;
     }
 
+    const std::string source = sourceText.trimmed().toStdString();
+    const std::string destinationDirectory = destinationText.trimmed().toStdString();
+
+    if (fileSystem_.findFile(source) == nullptr)
+    {
+        statusLabel_->setText(tr("Source file not found."));
+        return;
+    }
+
+    if (fileSystem_.findDirectory(destinationDirectory) == nullptr)
+    {
+        statusLabel_->setText(tr("Destination directory not found."));
+        return;
+    }
+
+    std::string sourceDirectory;
+    std::string sourceName;
+    std::string sourceExtension;
+
+    if (splitFilePath(source, sourceDirectory, sourceName, sourceExtension))
+    {
+        const std::string destinationPath = destinationDirectory + "/" + sourceName + sourceExtension;
+
+        if (fileSystem_.findFile(destinationPath) != nullptr ||
+            fileSystem_.isSymbolicLink(destinationPath))
+        {
+            statusLabel_->setText(
+                tr("Destination already contains a file or symbolic link with this name."));
+            return;
+        }
+    }
+
     const auto command = std::make_shared<MoveFileCommand>(
-        fileSystem_, sourceText.toStdString(), destinationText.toStdString());
-    showCommandResult(commandHistory_.executeCommand(command), tr("File moved. You can undo this operation."));
+        fileSystem_, source, destinationDirectory);
+    showCommandResult(
+        commandHistory_.executeCommand(command),
+        tr("File moved. You can undo this operation."),
+        tr("Move failed. Choose a different destination directory or a different file name."));
 }
 
 void MainWindow::createSymbolicLink()
@@ -379,12 +519,30 @@ void MainWindow::deleteSymbolicLink()
 
 void MainWindow::undoOperation()
 {
-    showCommandResult(commandHistory_.undo(), tr("Undo successful."));
+    if (!commandHistory_.canUndo())
+    {
+        statusLabel_->setText(tr("Nothing to undo."));
+        return;
+    }
+
+    showCommandResult(
+        commandHistory_.undo(),
+        tr("Undo successful."),
+        tr("Undo failed. The file may have changed since the operation."));
 }
 
 void MainWindow::redoOperation()
 {
-    showCommandResult(commandHistory_.redo(), tr("Redo successful."));
+    if (!commandHistory_.canRedo())
+    {
+        statusLabel_->setText(tr("Nothing to redo."));
+        return;
+    }
+
+    showCommandResult(
+        commandHistory_.redo(),
+        tr("Redo successful."),
+        tr("Redo failed. The original path or name may no longer be available."));
 }
 
 void MainWindow::openEditor()
@@ -396,36 +554,39 @@ void MainWindow::openEditor()
         editor_ = new TextEditorWidget(fileSystem_, path, this);
         editor_->setWindowFlag(Qt::Window);
 
-        editor_->show();
-        editor_->raise();
-
         if (editor_->currentFilePath().empty())
         {
-            statusLabel_->setText(
-                tr("Could not open file. Only .txt files are supported."));
+            statusLabel_->setText(editor_->statusText());
+            delete editor_;
+            editor_ = nullptr;
             return;
         }
+
+        editor_->show();
+        editor_->raise();
+        statusLabel_->setText(tr("Text editor open."));
+        return;
     }
-    else
+
+    if (editor_->isModified())
     {
         editor_->show();
         editor_->raise();
-
-        if (editor_->isModified() && editor_->currentFilePath() != path)
-        {
-            statusLabel_->setText(
-                tr("Save or discard current changes before opening another file."));
-            return;
-        }
-
-        if (!editor_->openFile(path))
-        {
-            statusLabel_->setText(
-                tr("Could not open file. Check the path and extension."));
-            return;
-        }
+        statusLabel_->setText(
+            tr("Save or discard current changes before opening another file."));
+        return;
     }
 
+    if (!editor_->openFile(path))
+    {
+        statusLabel_->setText(editor_->statusText());
+        editor_->clearOpenFile();
+        editor_->hide();
+        return;
+    }
+
+    editor_->show();
+    editor_->raise();
     statusLabel_->setText(tr("Text editor open."));
 }
 

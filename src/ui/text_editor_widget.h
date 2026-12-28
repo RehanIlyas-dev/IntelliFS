@@ -8,6 +8,7 @@ class QCloseEvent;
 class QLabel;
 class QPlainTextEdit;
 class QPushButton;
+class QString;
 
 class TextEditorWidget final : public QWidget
 {
@@ -16,7 +17,9 @@ public:
 
     bool openFile(const std::string &filePath);
     bool saveFile();
+    void clearOpenFile();
 
+    QString statusText() const;
     bool isModified() const;
     const std::string &currentFilePath() const;
 

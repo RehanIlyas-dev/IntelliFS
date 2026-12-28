@@ -29,10 +29,42 @@ public:
     HashMap<std::string, int> pathVertices;
     HashMap<std::string, std::string> symbolicLinkTargets;
 
+    NaryTree recycleBinTree;
+    HashMap<std::string, std::string> binOriginalPaths;
+    HashMap<int, int> blockReferenceCounts;
+
     PathResolver pathResolver;
 
     explicit Impl(int diskCapacity) : blockManager(diskCapacity), symbolicLinkGraph(true)
     {
+        recycleBinTree.getRoot()->name = "RecycleBin";
+    }
+
+    ~Impl()
+    {
+        releaseRemainingBinBlocks(recycleBinTree.getRoot());
+    }
+
+    void releaseRemainingBinBlocks(Directory *directory)
+    {
+        if (directory == nullptr)
+        {
+            return;
+        }
+
+        for (Directory *child = directory->firstChild; child != nullptr; child = child->nextSibling)
+        {
+            releaseRemainingBinBlocks(child);
+        }
+
+        if (directory->files != nullptr)
+        {
+            for (int i = 0; i < directory->files->size(); i++)
+            {
+                FileNode &file = directory->files->get(i);
+                blockManager.releaseBlocks(file.firstBlock, file.blockCount);
+            }
+        }
     }
 
     // Generate the canonical path of a directory.
@@ -473,4 +505,13 @@ public:
             }
         }
     }
+
+    // Recycle bin helpers
+    Directory *resolveBinDirectory(const std::string &path);
+    bool resolveBinEntry(const std::string &path, Directory *&parent, std::string &entryName);
+    bool binPathOccupied(const std::string &canonicalBinPath);
+    void incrementBlockReference(const FileNode &file);
+    bool decrementBlockReference(const FileNode &file);
+    bool moveFileToBinDirectory(Directory *sourceDirectory, int sourceIndex, Directory *targetBinDirectory);
+    bool restoreSingleFileFromBin(const std::string &canonicalBinPath);
 };
