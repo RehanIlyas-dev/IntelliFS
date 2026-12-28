@@ -19,7 +19,7 @@ A virtual file system simulator built from scratch in C++17 and Qt 6 to demonstr
 
 IntelliFS simulates a file system entirely in memory. It stores directories, files and fixed-size disk blocks using custom data structures written for this course. It does not modify the host operating system's filesystem.
 
-The host filesystem is never touched. Virtual disk contents are lost when the application closes; saving to real disk is planned for milestone M7.1.
+The host filesystem is never touched. M7.1 persists directory/file metadata, symbolic links, recycle-bin mappings and virtual disk block contents in versioned binary save files. Startup rebuilds metadata before restoring block bytes; checksums and paired backups provide corruption recovery.
 
 The application provides a Qt main window with a directory tree, file table, toolbar and context menus, a UTF-8 text editor for any text or source file with syntax highlighting, undo and redo for file commands, symbolic links with cycle detection, and a recycle bin.
 
@@ -41,7 +41,7 @@ Status is current as of 29 December 2026. The `azlan` branch contains the integr
 | M5.2       | Recycle bin backend, move-to-bin UI, listing, restore, empty-bin and block freeing | Complete in azlan; backend also in main                                |
 | M6.1       | Main window, file browser UI, context menus, dialogs, icons, status bar            | Complete in main and azlan                                             |
 | M6.2       | Properties, sorting, extension/category filtering and advanced search             | Complete in main and azlan                                             |
-| M7.1 to M9 | Persistence, integration, documentation                                           | Not started                                                           |
+| M7.1       | Save/load system: metadata, blocks, startup restore and corruption recovery                | Implemented on the M7.1 integration branch; local build/restart verification pending |
 
 ## Architecture
 
@@ -70,6 +70,7 @@ Qt UI (src/ui)
 
 - **Core structures:** `array.h`, `linked_list.h`, `hash_map.h` with separate chaining and rehash, `stack.h`, `queue.h`, `graph.h` with adjacency lists, BFS and DFS cycle detection, `nary_tree.h`.
 - **Virtual disk:** `block_manager.h` uses 64-byte blocks. Writes reuse existing blocks when content fits, extend the contiguous run when possible, and relocate to another free run before releasing old blocks. Failed growth leaves the original file untouched.
+- **M7.1 persistence (Rehan + Azlan):** `saveMetadata()` / `loadMetadata()` serialize and rebuild directory/file metadata, timestamps, symbolic links, Recycle Bin origin maps and block references in a versioned `IFSMETA1` binary file. `saveDiskContents()` / `loadDiskContents()` persist the virtual disk's 64-byte blocks in a versioned `IFSBLOCK` snapshot. `saveState()` writes the block snapshot then metadata; `loadState()` reconstructs metadata first, validates the block snapshot against it, and swaps the restored filesystem into place only after the full state loads. Both files use CRC32 and `.bak` recovery. The GUI loads on startup and saves on close.
 - **Indexing and paths:** `file_index.h` maps canonical paths to `FileNode*` using `HashMap`. `path_resolver.h` handles absolute and relative paths, `.`, `..`, repeated slashes and an optional `Root` prefix.
 - **FileSystem API:** create, delete, rename, copy and move for files and directories; directory listing; BFS search by name and extension; recursive listing; block-backed `readFileContent` and `writeFileContent`; symbolic links; recycle bin.
 - **Command pattern:** `command.h` declares `execute()` and `undo()`. `CommandHistory` manages undo/redo stacks. Five file commands are implemented and tested; `MainWindow` wires them to toolbar actions and Ctrl+Z / Ctrl+Y shortcuts.
@@ -103,11 +104,13 @@ The application opens the `IntelliFS` main window. The default file path is `/Ro
 
 ## Testing
 
-CMake builds two static libraries (`intellifs_filesystem` and `intellifs_commands`), the GUI target and 25 test executables. Run the full suite with:
+CMake builds two static libraries (`intellifs_filesystem` and `intellifs_commands`), the GUI target and 27 test executables. Run the full suite with:
 
 ```bash
 ctest --test-dir build --output-on-failure
 ```
+
+The `disk_content_persistence` test covers block snapshots; `filesystem_persistence` covers complete restart recovery for folders, files, links, recycle-bin state, corrupt-save backups and capacity mismatches.
 
 To run one test directly:
 
@@ -143,7 +146,7 @@ build/           generated CMake output, ignored by Git
 
 ## Known Limitations
 
-- Virtual disk contents are not persisted to the host filesystem.
+- Virtual disk contents and metadata are saved under the application's Qt AppDataLocation. These files belong to the IntelliFS simulator and do not represent real user files.
 - Only file operations have command classes and undo/redo support. Directory operations do not.
 - Category and advanced-filter views group files into Code, Text, Data, Web and Other. Symbolic links remain available in the directory view and through link-specific actions; they are not represented as file-category search results.
 - Search is BFS over the directory tree, using `FileIndex` only to verify consistency. Name search is substring-based and case-insensitive for ASCII.

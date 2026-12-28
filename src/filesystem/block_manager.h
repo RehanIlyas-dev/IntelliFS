@@ -5,6 +5,8 @@
 
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 class BlockManager
 {
@@ -329,6 +331,40 @@ public:
 
         firstBlock = replacementFirst;
         blockCount = replacementCount;
+
+        return true;
+    }
+
+    // Replace all block states after a persistence snapshot has been fully validated.
+    // Validation happens before any live block is changed.
+    bool restoreSnapshot(std::vector<Block> snapshot)
+    {
+        if (snapshot.size() != static_cast<std::size_t>(totalBlocks))
+        {
+            return false;
+        }
+
+        for (int i = 0; i < totalBlocks; ++i)
+        {
+            const Block &candidate = snapshot[static_cast<std::size_t>(i)];
+
+            if (candidate.blockId != i ||
+                candidate.data.size() > static_cast<std::size_t>(BLOCK_SIZE) ||
+                (!candidate.isUsed && !candidate.data.empty()) ||
+                (candidate.isUsed && candidate.data.empty()))
+            {
+                return false;
+            }
+        }
+
+        for (int i = 0; i < totalBlocks; ++i)
+        {
+            Block &live = blocks.get(i);
+            Block &candidate = snapshot[static_cast<std::size_t>(i)];
+
+            live.isUsed = candidate.isUsed;
+            live.data.swap(candidate.data);
+        }
 
         return true;
     }

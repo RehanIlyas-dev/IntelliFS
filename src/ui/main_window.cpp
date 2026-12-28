@@ -1740,6 +1740,14 @@ void MainWindow::redoOperation()
         tr("Redo failed. The original path or name may no longer be available."));
 }
 
+void MainWindow::setPersistenceFiles(
+    const std::string &metadataPath,
+    const std::string &blockContentsPath)
+{
+    metadataPersistencePath_ = metadataPath;
+    blockPersistencePath_ = blockContentsPath;
+}
+
 void MainWindow::closeEvent(QCloseEvent *event)
 {
     if (editor_ != nullptr && editor_->isVisible() && !editor_->close())
@@ -1748,5 +1756,19 @@ void MainWindow::closeEvent(QCloseEvent *event)
         return;
     }
 
+    if (!metadataPersistencePath_.empty() && !blockPersistencePath_.empty())
+    {
+        std::string errorMessage;
+        if (!fileSystem_.saveState(
+                metadataPersistencePath_, blockPersistencePath_, &errorMessage))
+        {
+            QMessageBox::warning(
+                this, tr("Could Not Save IntelliFS"),
+                tr("The state was not saved. The window will remain open so you can retry."
+                   "\n\n%1").arg(QString::fromStdString(errorMessage)));
+            event->ignore();
+            return;
+        }
+    }
     event->accept();
 }
