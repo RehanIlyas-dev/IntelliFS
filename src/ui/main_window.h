@@ -108,6 +108,9 @@ private:
     void renameFile();
     void copyFile();
     void moveFile();
+    void moveSelectedToRecycleBin();
+    void moveCurrentDirectoryToRecycleBin();
+    void openRecycleBin();
     void createSymbolicLink();
     void deleteSymbolicLink();
     void undoOperation();
@@ -141,6 +144,8 @@ private:
     QAction *renameAction_;
     QAction *copyAction_;
     QAction *moveAction_;
+    QAction *moveToBinAction_;
+    QAction *recycleBinAction_;
     QAction *createLinkAction_;
     QAction *deleteLinkAction_;
     QAction *propertiesAction_;

@@ -18,6 +18,7 @@
 #include "file_properties_dialog.h"
 #include "numeric_column_delegate.h"
 #include "redo_text_edit.h"
+#include "recycle_bin_dialog.h"
 #include "search_results_model.h"
 #include "style_icons.h"
 #include "text_editor_widget.h"
@@ -38,6 +39,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSet>
 #include <QShortcut>
@@ -175,6 +177,8 @@ MainWindow::MainWindow(FileSystem &fileSystem, QWidget *parent)
       renameAction_(nullptr),
       copyAction_(nullptr),
       moveAction_(nullptr),
+      moveToBinAction_(nullptr),
+      recycleBinAction_(nullptr),
       createLinkAction_(nullptr),
       deleteLinkAction_(nullptr),
       propertiesAction_(nullptr),
@@ -264,6 +268,10 @@ void MainWindow::setupToolBar()
                                   { createSymbolicLink(); });
     deleteLinkAction_ = addAction(tr("Delete Link"), style_icons::Role::DeleteLink, [this]()
                                   { deleteSymbolicLink(); });
+    moveToBinAction_ = addAction(tr("Move to Bin"), style_icons::Role::Delete, [this]()
+                                 { moveSelectedToRecycleBin(); });
+    recycleBinAction_ = addAction(tr("Recycle Bin"), style_icons::Role::Move, [this]()
+                                  { openRecycleBin(); });
     propertiesAction_ = addAction(tr("Properties"), style_icons::Role::Properties, [this]()
                                   { showProperties(); });
 
@@ -402,6 +410,14 @@ void MainWindow::showDirectoryContextMenu(const QPoint &position)
 
     if (index.isValid())
     {
+        if (currentDirectoryPath_ != QStringLiteral("/Root"))
+        {
+            QAction *moveDirectoryToBin = menu.addAction(tr("Move Directory to Recycle Bin"));
+            connect(moveDirectoryToBin, &QAction::triggered, this,
+                    [this]() { moveCurrentDirectoryToRecycleBin(); });
+            menu.addSeparator();
+        }
+
         menu.addAction(createFileAction_);
         menu.addAction(createLinkAction_);
     }
@@ -453,6 +469,7 @@ void MainWindow::showFileContextMenu(const QPoint &position)
         menu.addAction(renameAction_);
         menu.addAction(copyAction_);
         menu.addAction(moveAction_);
+        menu.addAction(moveToBinAction_);
         menu.addAction(deleteAction_);
         menu.addSeparator();
         menu.addAction(createLinkAction_);
@@ -1579,6 +1596,96 @@ void MainWindow::moveFile()
         std::make_shared<MoveFileCommand>(fileSystem_, src, destDir),
         tr("File moved. You can undo this operation."),
         tr("Move failed. Choose a different destination directory or a different file name."));
+}
+
+
+void MainWindow::moveSelectedToRecycleBin()
+{
+    if (selectedEntryName_.isEmpty())
+    {
+        moveCurrentDirectoryToRecycleBin();
+        return;
+    }
+
+    if (selectedEntryIsLink_)
+    {
+        statusLabel_->setText(tr("Symbolic links cannot be moved to the Recycle Bin."));
+        return;
+    }
+
+    const std::string parentPath = selectedDirectoryPath();
+    const std::string filePath = trimTrailingSlash(parentPath) + "/" +
+                                 selectedEntryName_.toStdString();
+
+    const QMessageBox::StandardButton answer = QMessageBox::question(
+        this,
+        tr("Move to Recycle Bin"),
+        tr("Move '%1' to the Recycle Bin? Its disk blocks will remain allocated until the bin is emptied.")
+            .arg(selectedEntryName_),
+        QMessageBox::Yes | QMessageBox::No,
+        QMessageBox::No);
+
+    if (answer != QMessageBox::Yes)
+    {
+        return;
+    }
+
+    const bool moved = fileSystem_.moveToRecycleBin(filePath);
+    finishOperation(
+        moved,
+        tr("'%1' was moved to the Recycle Bin. You can restore it from the Recycle Bin window.")
+            .arg(selectedEntryName_),
+        tr("Could not move this entry to the Recycle Bin. It may no longer exist or may be a symbolic link."));
+}
+
+void MainWindow::moveCurrentDirectoryToRecycleBin()
+{
+    const std::string directoryPath = trimTrailingSlash(currentDirectoryPath_.trimmed().toStdString());
+
+    if (directoryPath.empty() || directoryPath == "/Root")
+    {
+        statusLabel_->setText(tr("The Root directory cannot be moved to the Recycle Bin."));
+        return;
+    }
+
+    const QMessageBox::StandardButton answer = QMessageBox::question(
+        this,
+        tr("Move Directory to Recycle Bin"),
+        tr("Move '%1' and all its files to the Recycle Bin? Disk blocks will remain allocated until the bin is emptied.")
+            .arg(QString::fromStdString(directoryPath)),
+        QMessageBox::Yes | QMessageBox::No,
+        QMessageBox::No);
+
+    if (answer != QMessageBox::Yes)
+    {
+        return;
+    }
+
+    const std::size_t slash = directoryPath.find_last_of('/');
+    const std::string parentPath =
+        slash == std::string::npos || slash == 0 ? "/" : directoryPath.substr(0, slash);
+
+    const bool moved = fileSystem_.moveToRecycleBin(directoryPath);
+
+    if (moved)
+    {
+        setCurrentDirectory(parentPath);
+    }
+
+    finishOperation(
+        moved,
+        tr("Directory moved to the Recycle Bin."),
+        tr("Could not move this directory. The Root directory and directories containing symbolic links cannot be moved."));
+}
+
+void MainWindow::openRecycleBin()
+{
+    RecycleBinDialog dialog(fileSystem_, this);
+    dialog.exec();
+
+    refreshViews();
+    statusLabel_->setText(
+        tr("Recycle Bin: %1 file(s).").arg(fileSystem_.recycleBinEntryCount()));
 }
 
 void MainWindow::createSymbolicLink()
