@@ -192,6 +192,33 @@ int main()
         assert(content == "version-one");
     }
 
+    // A corrupt primary block file must recover the matching metadata+block backup pair,
+    // not combine the primary metadata with old blocks when their layout is identical.
+    {
+        const std::filesystem::path meta = directory / "block-only-corruption.meta";
+        const std::filesystem::path disk = directory / "block-only-corruption.blocks";
+
+        FileSystem original(8);
+        assert(original.createFile("/Root", "note", ".txt", "version-one") != nullptr);
+
+        std::string error;
+        assert(original.saveState(meta.string(), disk.string(), &error));
+        assert(original.writeFileContent("/Root/note.txt", "version-two"));
+        assert(original.saveState(meta.string(), disk.string(), &error));
+
+        // The primary metadata remains valid; only the primary block snapshot is damaged.
+        corruptLastByte(disk);
+
+        FileSystem recovered(8);
+        bool usedBackup = false;
+        assert(recovered.loadState(meta.string(), disk.string(), &usedBackup, &error));
+        assert(usedBackup);
+
+        std::string content;
+        assert(recovered.readFileContent("/Root/note.txt", content));
+        assert(content == "version-one");
+    }
+
     // Bad saves without usable backups do not partially replace an existing live filesystem.
     {
         const std::filesystem::path meta = directory / "bad.meta";

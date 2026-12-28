@@ -1026,18 +1026,38 @@ bool FileSystem::loadState(const std::string &metadataPath,
         try
         {
             FileSystem staged(diskCapacity());
-            std::string metadataError, blockError;
+            std::string metadataError;
+            std::string blockError;
             bool blockRecovered = false;
-            if (staged.loadMetadata(metadataPath, &metadataError) &&
-                staged.loadDiskContents(blockContentsPath, &blockRecovered, &blockError))
+
+            if (!staged.loadMetadata(metadataPath, &metadataError))
+            {
+                primaryError = metadataError;
+            }
+            else if (!staged.loadDiskContents(
+                         blockContentsPath, &blockRecovered, &blockError))
+            {
+                primaryError = blockError;
+            }
+            else if (blockRecovered)
+            {
+                // The block loader found an older .bak generation. Do not pair
+                // it with the current metadata file, even if their layout happens
+                // to be identical (for example, same-size edits).
+                primaryError =
+                    "The primary block snapshot was recovered independently; "
+                    "the matching metadata and block backups must be loaded together.";
+            }
+            else
             {
                 impl_.swap(staged.impl_);
-                if (recoveredFromBackup != nullptr) *recoveredFromBackup = blockRecovered;
                 return true;
             }
-            primaryError = metadataError.empty() ? blockError : metadataError;
         }
-        catch (const std::exception &exception) { primaryError = exception.what(); }
+        catch (const std::exception &exception)
+        {
+            primaryError = exception.what();
+        }
     }
 
     std::string backupError;
@@ -1045,18 +1065,41 @@ bool FileSystem::loadState(const std::string &metadataPath,
         try
         {
             FileSystem staged(diskCapacity());
-            std::string metadataError, blockError;
-            bool ignored = false;
-            if (staged.loadMetadata(metadataPath + ".bak", &metadataError) &&
-                staged.loadDiskContents(blockContentsPath + ".bak", &ignored, &blockError))
+            std::string metadataError;
+            std::string blockError;
+            bool backupBlockRecovered = false;
+
+            if (!staged.loadMetadata(metadataPath + ".bak", &metadataError))
+            {
+                backupError = metadataError;
+            }
+            else if (!staged.loadDiskContents(
+                         blockContentsPath + ".bak",
+                         &backupBlockRecovered,
+                         &blockError))
+            {
+                backupError = blockError;
+            }
+            else if (backupBlockRecovered)
+            {
+                backupError =
+                    "The backup block snapshot required another fallback and "
+                    "could not be paired with the backup metadata.";
+            }
+            else
             {
                 impl_.swap(staged.impl_);
-                if (recoveredFromBackup != nullptr) *recoveredFromBackup = true;
+                if (recoveredFromBackup != nullptr)
+                {
+                    *recoveredFromBackup = true;
+                }
                 return true;
             }
-            backupError = metadataError.empty() ? blockError : metadataError;
         }
-        catch (const std::exception &exception) { backupError = exception.what(); }
+        catch (const std::exception &exception)
+        {
+            backupError = exception.what();
+        }
     }
 
     setError(errorMessage, "Current save rejected: " + primaryError +
