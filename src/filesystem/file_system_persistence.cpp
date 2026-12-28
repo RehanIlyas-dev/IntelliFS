@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <type_traits>
@@ -112,11 +113,11 @@ namespace
         return -1;
     }
 
-    std::vector<FileManifestEntry> collectManifestFiles(FileSystem &fileSystem)
+    std::vector<FileManifestEntry> collectManifestFiles(const FileSystem &fileSystem)
     {
         std::vector<FileManifestEntry> entries;
 
-        Directory *root = fileSystem.rootDirectory();
+        Directory *root = const_cast<Directory *>(fileSystem.rootDirectory());
         if (root != nullptr)
         {
             collectFiles(root, "/Root", entries);
@@ -625,9 +626,7 @@ bool FileSystem::saveDiskContents(const std::string &filePath,
         return false;
     }
 
-    FileSystem &mutableFileSystem = const_cast<FileSystem &>(*this);
-    std::vector<FileManifestEntry> entries =
-        collectManifestFiles(mutableFileSystem);
+    std::vector<FileManifestEntry> entries = collectManifestFiles(*this);
 
     const std::uint64_t manifestHash =
         calculateManifestHash(diskCapacity(), entries);
@@ -653,7 +652,17 @@ bool FileSystem::saveDiskContents(const std::string &filePath,
     // Preserve the previous snapshot only when it is complete and matches
     // the current metadata layout. Never overwrite a known-good backup with
     // a truncated or stale primary file.
-    if (std::filesystem::exists(path))
+    std::error_code existsError;
+    const bool primaryExists = std::filesystem::exists(path, existsError);
+    if (existsError)
+    {
+        setError(errorMessage,
+                 "Could not inspect the existing disk-content snapshot: " +
+                     existsError.message());
+        return false;
+    }
+
+    if (primaryExists)
     {
         std::vector<Block> previousSnapshot;
         std::string previousError;

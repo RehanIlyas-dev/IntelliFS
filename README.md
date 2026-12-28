@@ -41,7 +41,7 @@ Status is current as of 29 December 2026. The `azlan` branch contains the integr
 | M5.2       | Recycle bin backend, move-to-bin UI, listing, restore, empty-bin and block freeing | Complete in azlan; backend also in main                                |
 | M6.1       | Main window, file browser UI, context menus, dialogs, icons, status bar            | Complete in main and azlan                                             |
 | M6.2       | Properties, sorting, extension/category filtering and advanced search             | Complete in main and azlan                                             |
-| M7.1 to M9 | Persistence, integration, documentation                                           | Not started                                                           |
+| M7.1       | Save/load system: metadata plus virtual disk block contents                                | Azlan block-content API and recovery tests implemented; metadata/startup integration pending |
 
 ## Architecture
 
@@ -70,7 +70,7 @@ Qt UI (src/ui)
 
 - **Core structures:** `array.h`, `linked_list.h`, `hash_map.h` with separate chaining and rehash, `stack.h`, `queue.h`, `graph.h` with adjacency lists, BFS and DFS cycle detection, `nary_tree.h`.
 - **Virtual disk:** `block_manager.h` uses 64-byte blocks. Writes reuse existing blocks when content fits, extend the contiguous run when possible, and relocate to another free run before releasing old blocks. Failed growth leaves the original file untouched.
-- **M7.1 block-content persistence (Azlan):** `FileSystem::saveDiskContents(path)` writes a versioned `IFSBLOCK` binary snapshot of block IDs, allocation flags and bytes. Each snapshot has a metadata-layout fingerprint and CRC32 payload checksum. A verified previous snapshot is retained as `path + ".bak"`; `loadDiskContents(path, &recovered, &error)` validates the complete file layout before changing memory, then falls back to the backup if the primary is corrupt. Load must run after metadata reconstruction has restored each `FileNode::firstBlock` and `blockCount. The primary application startup call is intentionally coordinated with Rehan's metadata loader.
+- **M7.1 block-content persistence (Azlan):** `FileSystem::saveDiskContents(path)` writes a versioned `IFSBLOCK` binary snapshot of block IDs, allocation flags and bytes. Each snapshot has a metadata-layout fingerprint and CRC32 payload checksum. A verified previous snapshot is retained as `path + ".bak"`; `loadDiskContents(path, &recovered, &error)` validates the complete file layout before changing memory, then falls back to the backup if the primary is corrupt. Load must run after metadata reconstruction has restored each `FileNode::firstBlock` and `blockCount`. The primary application startup call is intentionally coordinated with Rehan's metadata loader.
 - **Indexing and paths:** `file_index.h` maps canonical paths to `FileNode*` using `HashMap`. `path_resolver.h` handles absolute and relative paths, `.`, `..`, repeated slashes and an optional `Root` prefix.
 - **FileSystem API:** create, delete, rename, copy and move for files and directories; directory listing; BFS search by name and extension; recursive listing; block-backed `readFileContent` and `writeFileContent`; symbolic links; recycle bin.
 - **Command pattern:** `command.h` declares `execute()` and `undo()`. `CommandHistory` manages undo/redo stacks. Five file commands are implemented and tested; `MainWindow` wires them to toolbar actions and Ctrl+Z / Ctrl+Y shortcuts.
