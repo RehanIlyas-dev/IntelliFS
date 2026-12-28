@@ -77,7 +77,7 @@ void RecycleBinDialog::refreshEntries()
 
     const int count = fileSystem_.recycleBinEntryCount();
     summaryLabel_->setText(
-        tr("%1 file(s) in the Recycle Bin. Stored files keep their disk blocks until they are restored or permanently deleted.")
+        tr("%1 file(s) in the Recycle Bin. Empty directories are preserved too. Stored files keep their disk blocks until restored or permanently deleted.")
             .arg(count));
     // Empty may still be useful when restores have left empty folder nodes.
     emptyButton_->setEnabled(root != nullptr && root->firstChild != nullptr);

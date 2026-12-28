@@ -298,7 +298,7 @@ void MainWindow::setupFilterBar()
     viewModeCombo_->addItem(tr("Category"), static_cast<int>(ViewMode::Category));
     viewModeCombo_->addItem(tr("Search Results"), static_cast<int>(ViewMode::SearchResults));
 
-    categoryCombo_->addItems({tr("Code"), tr("Text"), tr("Data"), tr("Web"), tr("Other"), tr("Links")});
+    categoryCombo_->addItems({tr("Code"), tr("Text"), tr("Data"), tr("Web"), tr("Other")});
     categoryCombo_->setCurrentIndex(1); // default to Text category (app starts with .txt files)
     categoryCombo_->setEnabled(false);
 
@@ -1007,46 +1007,6 @@ std::vector<FileSearchResult> MainWindow::collectCategoryResults(const QString &
 {
     std::vector<FileSearchResult> results;
 
-    if (category == QStringLiteral("Links"))
-    {
-        std::vector<std::string> pending;
-        pending.push_back("/Root");
-
-        while (!pending.empty())
-        {
-            const std::string dirPath = pending.back();
-            pending.pop_back();
-
-            Directory *directory = fileSystem_.findDirectory(dirPath);
-            if (directory == nullptr)
-            {
-                continue;
-            }
-
-            PathResolver resolver;
-            const std::string canonical = resolver.canonicalPath(directory);
-            const LinkedList<SymbolicLink> *links = fileSystem_.listSymbolicLinks(dirPath);
-
-            if (links != nullptr)
-            {
-                for (int i = 0; i < links->size(); i++)
-                {
-                    const SymbolicLink &link = links->get(i);
-                    // Represent links in search results as a pseudo file entry? skip in this model.
-                    (void)link;
-                }
-            }
-
-            for (Directory *child = directory->firstChild; child != nullptr; child = child->nextSibling)
-            {
-                pending.push_back(canonical == "/" ? ("/" + child->name) : (canonical + "/" + child->name));
-            }
-        }
-
-        // Links are not FileSearchResult file entries; show no file rows but report status.
-        return results;
-    }
-
     const std::vector<FileSearchResult> all = fileSystem_.listFilesRecursive("/Root");
 
     for (const FileSearchResult &result : all)
@@ -1099,15 +1059,8 @@ std::vector<FileSearchResult> MainWindow::collectAdvancedResults(const FileFilte
             }
         }
 
-        if (spec.category != QStringLiteral("Any") && spec.category != QStringLiteral("Links"))
-        {
-            if (!matchesCategory(ext, spec.category))
-            {
-                continue;
-            }
-        }
-
-        if (spec.category == QStringLiteral("Links"))
+        if (spec.category != QStringLiteral("Any") &&
+            !matchesCategory(ext, spec.category))
         {
             continue;
         }
@@ -1142,14 +1095,10 @@ void MainWindow::showCategoryResults()
     updatePathDisplay();
     updateStatusBar();
 
-    if (category == QStringLiteral("Links"))
-    {
-        statusLabel_->setText(tr("Links category is not available in search results because links are not file entries. Use the directory view to browse links."));
-    }
-    else
-    {
-        statusLabel_->setText(tr("Category '%1': %2 result(s).").arg(category).arg(proxyModel_->rowCount()));
-    }
+    statusLabel_->setText(
+        tr("Category '%1': %2 result(s).")
+            .arg(category)
+            .arg(proxyModel_->rowCount()));
 }
 
 void MainWindow::showSearchResults()
