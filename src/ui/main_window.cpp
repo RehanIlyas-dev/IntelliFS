@@ -320,7 +320,25 @@ void MainWindow::setupFilterBar()
     filterRow->addWidget(advancedButton);
     filterRow->addWidget(clearButton);
 
-    layout->insertLayout(1, filterRow);
+    // Keep the recycle-bin controls in the central window, not only on the
+    // toolbar where they can be hidden by toolbar overflow.
+    auto *recycleBinRow = new QHBoxLayout();
+    auto *moveSelectedToBinButton =
+        new QPushButton(tr("Move Selected to Recycle Bin"), central);
+    auto *openRecycleBinButton =
+        new QPushButton(tr("Open Recycle Bin"), central);
+
+    recycleBinRow->addWidget(moveSelectedToBinButton);
+    recycleBinRow->addWidget(openRecycleBinButton);
+    recycleBinRow->addStretch();
+
+    layout->insertLayout(1, recycleBinRow);
+    layout->insertLayout(2, filterRow);
+
+    connect(moveSelectedToBinButton, &QPushButton::clicked,
+            this, &MainWindow::moveSelectedToRecycleBin);
+    connect(openRecycleBinButton, &QPushButton::clicked,
+            this, &MainWindow::openRecycleBin);
 
     connect(searchButton, &QPushButton::clicked, this, &MainWindow::showSearchResults);
     connect(searchLineEdit_, &QLineEdit::returnPressed, this, &MainWindow::showSearchResults);
@@ -1603,7 +1621,8 @@ void MainWindow::moveSelectedToRecycleBin()
 {
     if (selectedEntryName_.isEmpty())
     {
-        moveCurrentDirectoryToRecycleBin();
+        statusLabel_->setText(
+            tr("Select a file first. To move a directory, right-click it in the directory tree."));
         return;
     }
 

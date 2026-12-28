@@ -79,7 +79,8 @@ void RecycleBinDialog::refreshEntries()
     summaryLabel_->setText(
         tr("%1 file(s) in the Recycle Bin. Stored files keep their disk blocks until they are restored or permanently deleted.")
             .arg(count));
-    emptyButton_->setEnabled(count > 0);
+    // Empty may still be useful when restores have left empty folder nodes.
+    emptyButton_->setEnabled(root != nullptr && root->firstChild != nullptr);
     restoreButton_->setEnabled(false);
     entriesTree_->expandAll();
 }
@@ -191,7 +192,8 @@ void RecycleBinDialog::restoreSelected()
 
 void RecycleBinDialog::emptyBin()
 {
-    if (fileSystem_.recycleBinEntryCount() == 0)
+    const Directory *root = fileSystem_.recycleBinRoot();
+    if (root == nullptr || root->firstChild == nullptr)
     {
         refreshEntries();
         return;
