@@ -5,6 +5,7 @@
 #include <string>
 
 #include "../src/filesystem/file_system.h"
+#include "../src/filesystem/directory.h"
 #include "../src/filesystem/symbolic_link.h"
 #include "../src/core/linked_list.h"
 
@@ -20,6 +21,74 @@ namespace
         std::filesystem::create_directories(path, error);
         assert(!error);
         return path;
+    }
+
+    const Directory *findChildDirectory(const Directory *parent,
+                                         const std::string &name)
+    {
+        if (parent == nullptr)
+        {
+            return nullptr;
+        }
+
+        for (const Directory *child = parent->firstChild;
+             child != nullptr;
+             child = child->nextSibling)
+        {
+            if (child->name == name)
+            {
+                return child;
+            }
+        }
+
+        return nullptr;
+    }
+
+    const Directory *findRecycleBinDirectory(const FileSystem &fileSystem,
+                                             const std::string &path)
+    {
+        const Directory *current = fileSystem.recycleBinRoot();
+        if (current == nullptr || path.empty())
+        {
+            return nullptr;
+        }
+
+        std::size_t position = 0;
+        while (position < path.size())
+        {
+            while (position < path.size() && path[position] == '/')
+            {
+                ++position;
+            }
+
+            if (position >= path.size())
+            {
+                break;
+            }
+
+            const std::size_t end = path.find('/', position);
+            const std::string component = path.substr(
+                position,
+                end == std::string::npos ? std::string::npos : end - position);
+
+            // Accept paths beginning with the RecycleBin root's own name.
+            if (current->parent != nullptr || component != current->name)
+            {
+                current = findChildDirectory(current, component);
+                if (current == nullptr)
+                {
+                    return nullptr;
+                }
+            }
+
+            if (end == std::string::npos)
+            {
+                break;
+            }
+            position = end + 1;
+        }
+
+        return current;
     }
 
     void corruptLastByte(const std::filesystem::path &path)
@@ -73,7 +142,7 @@ int main()
         assert(!recovered);
         assert(restored.findDirectory("/Root/Documents/Reports") != nullptr);
         assert(restored.findDirectory("/Root/Archive") == nullptr);
-        assert(restored.findDirectory("/RecycleBin/Root/Archive/Nested") != nullptr);
+        assert(findRecycleBinDirectory(restored, "/RecycleBin/Root/Archive/Nested") != nullptr);
         assert(restored.recycleBinEntryCount() == 2);
 
         std::string content;
