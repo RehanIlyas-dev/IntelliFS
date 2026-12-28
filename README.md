@@ -104,7 +104,7 @@ The application opens the `IntelliFS` main window. The default file path is `/Ro
 
 ## Testing
 
-CMake builds two static libraries (`intellifs_filesystem` and `intellifs_commands`), the GUI target and 26 test executables. Run the full suite with:
+CMake builds two static libraries (`intellifs_filesystem` and `intellifs_commands`), the GUI target and 27 test executables. Run the full suite with:
 
 ```bash
 ctest --test-dir build --output-on-failure
