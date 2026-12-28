@@ -36,3 +36,6 @@ ui_*.h
 *~
 .DS_Store
 Thumbs.db
+
+# Local agent instruction files
+AGENTS.md

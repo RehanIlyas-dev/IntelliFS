@@ -152,6 +152,7 @@ bool TextEditorWidget::saveFile()
 
     editor_->document()->setModified(false);
     statusLabel_->setText(tr("File saved."));
+    emit fileSaved();
 
     return true;
 }

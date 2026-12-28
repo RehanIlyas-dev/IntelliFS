@@ -12,6 +12,8 @@ class QString;
 
 class TextEditorWidget final : public QWidget
 {
+    Q_OBJECT
+
 public:
     explicit TextEditorWidget(FileSystem &fileSystem, const std::string &filePath, QWidget *parent = nullptr);
 
@@ -22,6 +24,9 @@ public:
     QString statusText() const;
     bool isModified() const;
     const std::string &currentFilePath() const;
+
+signals:
+    void fileSaved();
 
 protected:
     void closeEvent(QCloseEvent *event) override;
