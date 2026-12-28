@@ -40,7 +40,7 @@ Status is current as of 28 December 2026. `main` contains milestones through M3.
 | M5.1       | Symbolic links with DFS cycle detection and link-aware operations                 | Complete, on feature branches, pending merge                           |
 | M5.2       | Recycle bin backend with restore, permanent delete and block freeing              | Complete, PR #15 open                                                  |
 | M6.1       | Main window, file browser UI, context menus, dialogs, icons, status bar            | Complete, PR #16 open                                                  |
-| M6.2       | Properties, sorting and filtering UI                                              | Partial: properties dialog, timestamps and sorting on PR #17; extension filter, category view, search results display and advanced filter dialog not started |
+| M6.2       | Properties, sorting and filtering UI                                              | Complete, PR #17 open                                                  |
 | M7.1 to M9 | Persistence, integration, documentation                                           | Not started                                                           |
 
 ## Architecture
