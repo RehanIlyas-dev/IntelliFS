@@ -82,6 +82,7 @@ int main()
     assert(filesystem.permanentlyDeleteFromRecycleBin("/RecycleBin/Root/Docs/a.txt"));
     assert(filesystem.usedBlockCount() == 1);
     assert(filesystem.recycleBinEntryCount() == 0);
+    assert(filesystem.recycleBinRoot()->firstChild == nullptr);
     assert(!filesystem.permanentlyDeleteFromRecycleBin("/RecycleBin/Root/Docs/a.txt"));
 
     // Emptying the bin releases the remaining blocks.

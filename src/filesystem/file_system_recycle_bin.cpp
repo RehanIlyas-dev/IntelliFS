@@ -164,6 +164,34 @@ namespace
             collectBinDirectoryPaths(resolver, child, paths);
     }
 
+    void cleanupEmptyBinAncestors(NaryTree &binTree,
+                                  const PathResolver &resolver,
+                                  const HashMap<std::string, std::string> &directoryMappings,
+                                  std::string directoryPath)
+    {
+        while (!directoryPath.empty() &&
+               directoryPath != kBinRootName &&
+               directoryPath != "/")
+        {
+            Directory *directory = resolver.resolveDirectory(
+                binTree.getRoot(), binTree.getRoot(), directoryPath);
+            if (directory == nullptr ||
+                directoryMappings.contains(directoryPath) ||
+                directory->firstChild != nullptr ||
+                (directory->files != nullptr && !directory->files->isEmpty()))
+            {
+                return;
+            }
+
+            if (!binTree.deleteDirectory(directoryPath))
+            {
+                return;
+            }
+
+            directoryPath = splitParentPath(directoryPath);
+        }
+    }
+
 }
 
 Directory *FileSystem::Impl::resolveBinDirectory(const std::string &path)
@@ -460,7 +488,19 @@ bool FileSystem::restoreFromRecycleBin(const std::string &binPath)
     std::string entryName;
     if (impl_->resolveBinEntry(cleanPath, binParent, entryName) &&
         impl_->binOriginalPaths.contains(cleanPath))
-        return impl_->restoreSingleFileFromBin(cleanPath);
+    {
+        if (binParent == nullptr)
+            return false;
+
+        const std::string binParentPath = impl_->getDirectoryPath(binParent);
+        if (!impl_->restoreSingleFileFromBin(cleanPath))
+            return false;
+
+        cleanupEmptyBinAncestors(
+            impl_->recycleBinTree, impl_->pathResolver,
+            impl_->binDirectoryOriginalPaths, binParentPath);
+        return true;
+    }
 
     Directory *binDir = impl_->resolveBinDirectory(cleanPath);
     if (binDir == nullptr || binDir == impl_->recycleBinTree.getRoot()) return false;
@@ -553,6 +593,10 @@ bool FileSystem::restoreFromRecycleBin(const std::string &binPath)
     }
     for (const auto &mapping : mappings)
         impl_->binDirectoryOriginalPaths.remove(mapping.first);
+
+    cleanupEmptyBinAncestors(
+        impl_->recycleBinTree, impl_->pathResolver,
+        impl_->binDirectoryOriginalPaths, splitParentPath(canonicalBinPath));
     return true;
 }
 
@@ -570,10 +614,18 @@ bool FileSystem::permanentlyDeleteFromRecycleBin(const std::string &binPath)
         const int index = findFileNodeIndex(binParent->files, entryName);
         if (index == -1) return false;
         FileNode &file = binParent->files->get(index);
+        const std::string binParentPath = impl_->getDirectoryPath(binParent);
         impl_->binOriginalPaths.remove(cleanPath);
         if (impl_->decrementBlockReference(file))
             impl_->blockManager.releaseBlocks(file.firstBlock, file.blockCount);
-        return binParent->files->remove(index);
+
+        if (!binParent->files->remove(index))
+            return false;
+
+        cleanupEmptyBinAncestors(
+            impl_->recycleBinTree, impl_->pathResolver,
+            impl_->binDirectoryOriginalPaths, binParentPath);
+        return true;
     }
 
     Directory *binDir = impl_->resolveBinDirectory(cleanPath);
@@ -593,6 +645,10 @@ bool FileSystem::permanentlyDeleteFromRecycleBin(const std::string &binPath)
     if (!impl_->recycleBinTree.deleteDirectory(canonicalPath)) return false;
     for (const std::string &path : binDirs)
         impl_->binDirectoryOriginalPaths.remove(path);
+
+    cleanupEmptyBinAncestors(
+        impl_->recycleBinTree, impl_->pathResolver,
+        impl_->binDirectoryOriginalPaths, splitParentPath(canonicalPath));
     return true;
 }
 
