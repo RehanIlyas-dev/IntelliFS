@@ -9,10 +9,12 @@
 #include "../commands/command_history.h"
 
 class FileSystem;
+class QAction;
 class QCloseEvent;
 class QLabel;
 class QLineEdit;
 class QModelIndex;
+class QPoint;
 class QTableView;
 class QTreeView;
 class DirectoryTreeModel;
@@ -32,10 +34,15 @@ protected:
 private:
     void setupViews();
     void setupToolBar();
+    void setupContextMenus();
+    void setupStatusBar();
     void setupShortcuts();
     void setupConnections();
 
     void refreshViews();
+    void updateStatusBar();
+    void showDirectoryContextMenu(const QPoint &position);
+    void showFileContextMenu(const QPoint &position);
     void updatePathDisplay();
     void finishOperation(bool success, const QString &successMessage,
                          const QString &failureMessage = QString());
@@ -74,7 +81,21 @@ private:
     QTableView *fileTableView_;
     QLineEdit *pathEdit_;
     QLabel *statusLabel_;
+    QLabel *diskStatusLabel_;
+    QLabel *entryStatusLabel_;
     TextEditorWidget *editor_;
+
+    QAction *openEditorAction_;
+    QAction *createDirectoryAction_;
+    QAction *createFileAction_;
+    QAction *deleteAction_;
+    QAction *renameAction_;
+    QAction *copyAction_;
+    QAction *moveAction_;
+    QAction *createLinkAction_;
+    QAction *deleteLinkAction_;
+    QAction *undoAction_;
+    QAction *redoAction_;
 
     QString currentDirectoryPath_;
     QString selectedEntryName_;

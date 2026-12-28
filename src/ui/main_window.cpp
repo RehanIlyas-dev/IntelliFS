@@ -8,9 +8,11 @@
 #include "../filesystem/file_system.h"
 #include "../filesystem/path_resolver.h"
 #include "directory_tree_model.h"
+#include "entry_dialogs.h"
 #include "file_list_model.h"
 #include "redo_text_edit.h"
 #include "text_editor_widget.h"
+#include "style_icons.h"
 
 #include <QAbstractItemView>
 #include <QAction>
@@ -24,6 +26,7 @@
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QShortcut>
 #include <QSplitter>
 #include <QStatusBar>
@@ -77,26 +80,6 @@ namespace
         extension = fullName.substr(dot);
 
         return !directoryPath.empty();
-    }
-
-    QString validateFilePath(const QString &value)
-    {
-        std::string directoryPath;
-        std::string fileName;
-        std::string extension;
-
-        if (!splitFilePath(value.toStdString(), directoryPath, fileName, extension))
-        {
-            return QObject::tr(
-                "Enter a file name with an extension, for example /Root/Documents/notes.txt");
-        }
-
-        if (QString::fromStdString(extension).toLower() != QStringLiteral(".txt"))
-        {
-            return QObject::tr("Only .txt files can be created here. Use a name like notes.txt.");
-        }
-
-        return QString();
     }
 
     bool askValidatedText(QWidget *parent,
@@ -158,13 +141,28 @@ MainWindow::MainWindow(FileSystem &fileSystem, QWidget *parent)
       fileTableView_(new QTableView(this)),
       pathEdit_(new QLineEdit(this)),
       statusLabel_(new QLabel(this)),
+      diskStatusLabel_(nullptr),
+      entryStatusLabel_(nullptr),
       editor_(nullptr),
+      openEditorAction_(nullptr),
+      createDirectoryAction_(nullptr),
+      createFileAction_(nullptr),
+      deleteAction_(nullptr),
+      renameAction_(nullptr),
+      copyAction_(nullptr),
+      moveAction_(nullptr),
+      createLinkAction_(nullptr),
+      deleteLinkAction_(nullptr),
+      undoAction_(nullptr),
+      redoAction_(nullptr),
       currentDirectoryPath_(QStringLiteral("/Root")),
       selectedEntryName_(),
       selectedEntryIsLink_(false)
 {
     setupViews();
     setupToolBar();
+    setupContextMenus();
+    setupStatusBar();
     setupShortcuts();
     setupConnections();
 
@@ -207,37 +205,142 @@ void MainWindow::setupToolBar()
 {
     auto *toolBar = addToolBar(tr("File System"));
 
-    auto addAction = [&](const QString &text, auto handler)
+    auto addAction = [&](const QString &text, style_icons::Role role, auto handler) -> QAction *
     {
-        QAction *action = toolBar->addAction(text);
+        QAction *action = toolBar->addAction(style_icons::icon(role), text);
         connect(action, &QAction::triggered, this, handler);
+        return action;
     };
 
-    addAction(tr("Open Editor"), [this]()
-              { openEditor(); });
-    addAction(tr("Create Directory"), [this]()
-              { createDirectory(); });
-    addAction(tr("Create File"), [this]()
-              { createFile(); });
-    addAction(tr("Delete"), [this]()
-              { deleteSelectedFile(); });
-    addAction(tr("Rename"), [this]()
-              { renameFile(); });
-    addAction(tr("Copy"), [this]()
-              { copyFile(); });
-    addAction(tr("Move"), [this]()
-              { moveFile(); });
-    addAction(tr("Create Link"), [this]()
-              { createSymbolicLink(); });
-    addAction(tr("Delete Link"), [this]()
-              { deleteSymbolicLink(); });
+    openEditorAction_ = addAction(tr("Open Editor"), style_icons::Role::OpenEditor, [this]()
+                                  { openEditor(); });
+    createDirectoryAction_ = addAction(tr("Create Directory"), style_icons::Role::CreateDirectory, [this]()
+                                       { createDirectory(); });
+    createFileAction_ = addAction(tr("Create File"), style_icons::Role::CreateFile, [this]()
+                                  { createFile(); });
+    deleteAction_ = addAction(tr("Delete"), style_icons::Role::Delete, [this]()
+                              { deleteSelectedFile(); });
+    renameAction_ = addAction(tr("Rename"), style_icons::Role::Rename, [this]()
+                              { renameFile(); });
+    copyAction_ = addAction(tr("Copy"), style_icons::Role::Copy, [this]()
+                            { copyFile(); });
+    moveAction_ = addAction(tr("Move"), style_icons::Role::Move, [this]()
+                            { moveFile(); });
+    createLinkAction_ = addAction(tr("Create Link"), style_icons::Role::CreateLink, [this]()
+                                  { createSymbolicLink(); });
+    deleteLinkAction_ = addAction(tr("Delete Link"), style_icons::Role::DeleteLink, [this]()
+                                  { deleteSymbolicLink(); });
 
     toolBar->addSeparator();
 
-    addAction(tr("Undo"), [this]()
-              { undoOperation(); });
-    addAction(tr("Redo"), [this]()
-              { redoOperation(); });
+    undoAction_ = addAction(tr("Undo"), style_icons::Role::Undo, [this]()
+                            { undoOperation(); });
+    redoAction_ = addAction(tr("Redo"), style_icons::Role::Redo, [this]()
+                            { redoOperation(); });
+}
+
+void MainWindow::setupContextMenus()
+{
+    directoryTreeView_->setContextMenuPolicy(Qt::CustomContextMenu);
+    fileTableView_->setContextMenuPolicy(Qt::CustomContextMenu);
+
+    connect(directoryTreeView_, &QWidget::customContextMenuRequested,
+            this, &MainWindow::showDirectoryContextMenu);
+    connect(fileTableView_, &QWidget::customContextMenuRequested,
+            this, &MainWindow::showFileContextMenu);
+}
+
+void MainWindow::setupStatusBar()
+{
+    diskStatusLabel_ = new QLabel(this);
+    entryStatusLabel_ = new QLabel(this);
+
+    statusBar()->addPermanentWidget(diskStatusLabel_);
+    statusBar()->addPermanentWidget(entryStatusLabel_);
+}
+
+void MainWindow::updateStatusBar()
+{
+    diskStatusLabel_->setText(
+        tr("Disk: %1 / %2 blocks used (%3 free)")
+            .arg(fileSystem_.usedBlockCount())
+            .arg(fileSystem_.diskCapacity())
+            .arg(fileSystem_.freeBlockCount()));
+
+    entryStatusLabel_->setText(
+        tr("Entries: %1").arg(fileModel_->rowCount()));
+}
+
+void MainWindow::showDirectoryContextMenu(const QPoint &position)
+{
+    const QModelIndex index = directoryTreeView_->indexAt(position);
+
+    if (index.isValid())
+    {
+        directoryTreeView_->setCurrentIndex(index);
+    }
+
+    QMenu menu(this);
+    menu.addAction(createDirectoryAction_);
+
+    if (index.isValid())
+    {
+        menu.addAction(createFileAction_);
+        menu.addAction(createLinkAction_);
+    }
+
+    menu.exec(directoryTreeView_->viewport()->mapToGlobal(position));
+}
+
+void MainWindow::showFileContextMenu(const QPoint &position)
+{
+    const QModelIndex index = fileTableView_->indexAt(position);
+    QMenu menu(this);
+
+    if (!index.isValid())
+    {
+        fileTableView_->clearSelection();
+        selectedEntryName_.clear();
+        selectedEntryIsLink_ = false;
+        updatePathDisplay();
+
+        menu.addAction(createDirectoryAction_);
+        menu.addAction(createFileAction_);
+        menu.addAction(createLinkAction_);
+        menu.exec(fileTableView_->viewport()->mapToGlobal(position));
+        return;
+    }
+
+    fileTableView_->setCurrentIndex(index);
+
+    if (fileModel_->isSymbolicLinkRow(index.row()))
+    {
+        const QString targetPath =
+            QString::fromStdString(fileModel_->targetPathForRow(index.row()));
+        QAction *openTarget = menu.addAction(
+            style_icons::icon(style_icons::Role::OpenEditor), tr("Open Target in Editor"));
+
+        connect(openTarget, &QAction::triggered, this, [this, targetPath]()
+                {
+                    pathEdit_->setText(targetPath);
+                    openEditor();
+                });
+
+        menu.addAction(deleteLinkAction_);
+    }
+    else
+    {
+        menu.addAction(openEditorAction_);
+        menu.addSeparator();
+        menu.addAction(renameAction_);
+        menu.addAction(copyAction_);
+        menu.addAction(moveAction_);
+        menu.addAction(deleteAction_);
+        menu.addSeparator();
+        menu.addAction(createLinkAction_);
+    }
+
+    menu.exec(fileTableView_->viewport()->mapToGlobal(position));
 }
 
 void MainWindow::setupShortcuts()
@@ -303,6 +406,7 @@ void MainWindow::refreshViews()
     fileModel_->setDirectory(directory);
     directoryTreeView_->setCurrentIndex(directoryModel_->indexForDirectory(directory));
     updatePathDisplay();
+    updateStatusBar();
 }
 
 void MainWindow::updatePathDisplay()
@@ -407,6 +511,7 @@ void MainWindow::onDirectorySelected(const QModelIndex &index)
     selectedEntryIsLink_ = false;
     fileModel_->setDirectory(directory);
     updatePathDisplay();
+    updateStatusBar();
 }
 
 void MainWindow::onFileSelected(const QModelIndex &index)
@@ -490,30 +595,16 @@ void MainWindow::openEditor()
 
 void MainWindow::createDirectory()
 {
-    QString parentPath = currentDirectoryPath_;
+    CreateEntryDialog dialog(
+        CreateEntryDialog::Kind::Directory, currentDirectoryPath_, this);
 
-    if (!askText(tr("Create Directory"), tr("Parent directory path:"), parentPath))
+    if (dialog.exec() != QDialog::Accepted)
     {
         return;
     }
 
-    QString name;
-
-    if (!askText(tr("Create Directory"), tr("New directory name:"), name))
-    {
-        return;
-    }
-
-    const std::string cleanName = name.trimmed().toStdString();
-
-    if (cleanName.empty() || cleanName == "." || cleanName == ".." ||
-        cleanName.find('/') != std::string::npos)
-    {
-        statusLabel_->setText(tr("Enter a valid directory name without slashes."));
-        return;
-    }
-
-    const std::string parent = trimTrailingSlash(parentPath.trimmed().toStdString());
+    const std::string cleanName = dialog.name().toStdString();
+    const std::string parent = trimTrailingSlash(dialog.parentPath().toStdString());
 
     if (fileSystem_.findDirectory(parent) == nullptr)
     {
@@ -529,14 +620,15 @@ void MainWindow::createDirectory()
 
 void MainWindow::createFile()
 {
-    QString path = currentDirectoryPath_ + "/";
+    CreateEntryDialog dialog(
+        CreateEntryDialog::Kind::File, currentDirectoryPath_, this);
 
-    if (!askValidatedText(this, tr("Create File"),
-                          tr("New file path with extension:"),
-                          path, validateFilePath))
+    if (dialog.exec() != QDialog::Accepted)
     {
         return;
     }
+
+    const QString path = dialog.parentPath() + "/" + dialog.name();
 
     std::string directoryPath;
     std::string fileName;
@@ -582,6 +674,14 @@ void MainWindow::deleteSelectedFile()
 
     if (!selectedEntryIsLink_ && splitSelectedFileName(baseName, extension))
     {
+        const QString path = QString::fromStdString(selectedDirectoryPath()) + "/" + selectedEntryName_;
+        DeleteConfirmDialog dialog(path, this);
+
+        if (dialog.exec() != QDialog::Accepted)
+        {
+            return;
+        }
+
         runCommand(
             std::make_shared<DeleteFileCommand>(
                 fileSystem_, selectedDirectoryPath(), baseName.toStdString(), extension.toStdString()),
@@ -594,12 +694,14 @@ void MainWindow::deleteSelectedFile()
 
 void MainWindow::deleteFileByDialog()
 {
-    QString path = pathEdit_->text();
+    DeleteConfirmDialog dialog(pathEdit_->text().trimmed(), this);
 
-    if (!askText(tr("Delete File"), tr("File path to delete:"), path))
+    if (dialog.exec() != QDialog::Accepted)
     {
         return;
     }
+
+    const QString path = pathEdit_->text().trimmed();
 
     std::string directoryPath;
     std::string fileName;
@@ -618,45 +720,29 @@ void MainWindow::deleteFileByDialog()
 
 void MainWindow::renameFile()
 {
-    QString currentPath = pathEdit_->text();
-
-    if (!askText(tr("Rename File"), tr("Current file path:"), currentPath))
-    {
-        return;
-    }
+    const QString currentPath = pathEdit_->text().trimmed();
 
     std::string directoryPath;
     std::string fileName;
     std::string extension;
 
-    if (!splitFilePath(currentPath.trimmed().toStdString(), directoryPath, fileName, extension))
+    if (!splitFilePath(currentPath.toStdString(), directoryPath, fileName, extension))
     {
         statusLabel_->setText(tr("Enter a valid current file path."));
         return;
     }
 
-    QString newName = QString::fromStdString(fileName + extension);
+    RenameEntryDialog dialog(QString::fromStdString(fileName + extension), this);
 
-    if (!askText(tr("Rename File"), tr("New file name with extension:"), newName))
+    if (dialog.exec() != QDialog::Accepted)
     {
-        return;
-    }
-
-    std::string newDirectory;
-    std::string newBase;
-    std::string newExtension;
-
-    if (!splitFilePath(directoryPath + "/" + newName.trimmed().toStdString(),
-                       newDirectory, newBase, newExtension) ||
-        newDirectory != directoryPath)
-    {
-        statusLabel_->setText(tr("Enter a valid new file name with extension."));
         return;
     }
 
     runCommand(
         std::make_shared<RenameFileCommand>(
-            fileSystem_, currentPath.trimmed().toStdString(), newBase, newExtension),
+            fileSystem_, currentPath.toStdString(),
+            dialog.baseName().toStdString(), dialog.extension().toStdString()),
         tr("File renamed. You can undo this operation."));
 }
 

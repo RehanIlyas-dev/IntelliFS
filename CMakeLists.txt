@@ -39,10 +39,14 @@ add_executable(IntelliFS
   src/ui/directory_tree_model.cpp
   src/ui/file_list_model.h
   src/ui/file_list_model.cpp
+  src/ui/entry_dialogs.h
+  src/ui/entry_dialogs.cpp
   src/ui/main_window.h
   src/ui/main_window.cpp
   src/ui/text_editor_widget.h
   src/ui/text_editor_widget.cpp
+  src/ui/style_icons.h
+  src/ui/style_icons.cpp
 )
 
 target_link_libraries(IntelliFS

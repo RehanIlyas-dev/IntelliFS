@@ -1,4 +1,5 @@
 #include "file_list_model.h"
+#include "style_icons.h"
 
 #include "../core/linked_list.h"
 #include "../filesystem/directory.h"
@@ -107,6 +108,11 @@ QVariant FileListModel::data(const QModelIndex &index, int role) const
     const int row = index.row();
     const int column = index.column();
     const int files = fileCount();
+
+    if (role == Qt::DecorationRole && column == NameColumn)
+    {
+        return style_icons::icon(row < files ? style_icons::Role::File : style_icons::Role::Link);
+    }
 
     if (row < files)
     {
