@@ -17,6 +17,7 @@ struct Directory
 
     LinkedList<FileNode> *files;
     LinkedList<SymbolicLink> *symbolicLinks;
+    bool readOnly;
 
     Directory()
     {
@@ -28,5 +29,6 @@ struct Directory
         symbolicLinks = nullptr;
 
         files = nullptr;
+        readOnly = false;
     }
 };

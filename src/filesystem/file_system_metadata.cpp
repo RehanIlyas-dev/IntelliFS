@@ -22,22 +22,39 @@
 namespace
 {
     constexpr char kMagic[8] = {'I', 'F', 'S', 'M', 'E', 'T', 'A', '1'};
-    constexpr std::uint32_t kVersion = 1;
+    constexpr std::uint32_t kVersion = 2;
+    constexpr std::uint32_t kLegacyVersion = 1;
     constexpr std::uint64_t kMaxPayload = 64ULL * 1024ULL * 1024ULL;
     constexpr std::uint64_t kMaxRecords = 1000000ULL;
     constexpr std::uint64_t kMaxString = 1024ULL * 1024ULL;
 
-    struct DirectoryRecord { std::uint8_t tree = 0; std::string path; };
+    struct DirectoryRecord
+    {
+        std::uint8_t tree = 0;
+        std::string path;
+        std::uint8_t readOnly = 0;
+    };
     struct FileRecord
     {
         std::uint8_t tree = 0;
         std::string path, name, extension;
         std::int64_t size = 0, createdAt = 0, modifiedAt = 0;
         std::int32_t firstBlockId = -1, blockCount = 0;
+        std::uint8_t readOnly = 0;
     };
-    struct LinkRecord { std::string path, target; };
-    struct MappingRecord { std::string key, value; };
-    struct RefRecord { std::int32_t blockId = -1; std::uint32_t count = 0; };
+    struct LinkRecord
+    {
+        std::string path, target;
+    };
+    struct MappingRecord
+    {
+        std::string key, value;
+    };
+    struct RefRecord
+    {
+        std::int32_t blockId = -1;
+        std::uint32_t count = 0;
+    };
     struct Metadata
     {
         std::uint32_t capacity = 0;
@@ -50,7 +67,8 @@ namespace
 
     void setError(std::string *out, const std::string &message)
     {
-        if (out != nullptr) *out = message;
+        if (out != nullptr)
+            *out = message;
     }
 
     std::uint32_t checksum(const std::string &data)
@@ -80,7 +98,8 @@ namespace
     bool readLE(const std::string &in, std::size_t &offset, T &value)
     {
         static_assert(std::is_unsigned<T>::value, "Unsigned type required");
-        if (offset > in.size() || in.size() - offset < sizeof(T)) return false;
+        if (offset > in.size() || in.size() - offset < sizeof(T))
+            return false;
         value = 0;
         for (std::size_t i = 0; i < sizeof(T); ++i)
             value |= static_cast<T>(static_cast<unsigned char>(in[offset + i])) << (i * 8U);
@@ -98,7 +117,8 @@ namespace
     {
         std::uint64_t length = 0;
         if (!readLE(in, offset, length) || length > kMaxString ||
-            offset > in.size() || in.size() - offset < length) return false;
+            offset > in.size() || in.size() - offset < length)
+            return false;
         value.assign(in.data() + offset, static_cast<std::size_t>(length));
         offset += static_cast<std::size_t>(length);
         return true;
@@ -135,32 +155,35 @@ namespace
 
     int blockIdForPointer(const FileSystem &fs, const Block *first)
     {
-        if (first == nullptr) return -1;
+        if (first == nullptr)
+            return -1;
         for (int i = 0; i < fs.diskCapacity(); ++i)
-            if (&fs.blockAt(i) == first) return i;
+            if (&fs.blockAt(i) == first)
+                return i;
         return -2;
     }
 
     void collectTree(const FileSystem &fs, const Directory *directory,
                      std::uint8_t tree, const std::string &path, Metadata &m)
     {
-        if (directory == nullptr) return;
-        m.directories.push_back({tree, path});
+        if (directory == nullptr)
+            return;
+        m.directories.push_back({tree, path,
+                                 static_cast<std::uint8_t>(directory->readOnly ? 1 : 0)});
 
         if (directory->files != nullptr)
         {
             for (int i = 0; i < directory->files->size(); ++i)
             {
                 const FileNode &file = directory->files->get(i);
-                m.files.push_back({
-                    tree, path + "/" + file.name + file.extension,
-                    file.name, file.extension,
-                    static_cast<std::int64_t>(file.size),
-                    static_cast<std::int64_t>(file.createdAt),
-                    static_cast<std::int64_t>(file.modifiedAt),
-                    static_cast<std::int32_t>(blockIdForPointer(fs, file.firstBlock)),
-                    static_cast<std::int32_t>(file.blockCount)
-                });
+                m.files.push_back({tree, path + "/" + file.name + file.extension,
+                                   file.name, file.extension,
+                                   static_cast<std::int64_t>(file.size),
+                                   static_cast<std::int64_t>(file.createdAt),
+                                   static_cast<std::int64_t>(file.modifiedAt),
+                                   static_cast<std::int32_t>(blockIdForPointer(fs, file.firstBlock)),
+                                   static_cast<std::int32_t>(file.blockCount),
+                                   static_cast<std::uint8_t>(file.readOnly ? 1 : 0)});
             }
         }
 
@@ -189,9 +212,11 @@ namespace
                   [](const DirectoryRecord &a, const DirectoryRecord &b)
                   { return a.tree != b.tree ? a.tree < b.tree : a.path < b.path; });
         std::sort(m.files.begin(), m.files.end(),
-                  [](const FileRecord &a, const FileRecord &b) { return a.path < b.path; });
+                  [](const FileRecord &a, const FileRecord &b)
+                  { return a.path < b.path; });
         std::sort(m.links.begin(), m.links.end(),
-                  [](const LinkRecord &a, const LinkRecord &b) { return a.path < b.path; });
+                  [](const LinkRecord &a, const LinkRecord &b)
+                  { return a.path < b.path; });
         return m;
     }
 
@@ -209,6 +234,7 @@ namespace
         {
             out.push_back(static_cast<char>(r.tree));
             appendString(out, r.path);
+            out.push_back(static_cast<char>(r.readOnly));
         }
         for (const FileRecord &r : m.files)
         {
@@ -221,6 +247,7 @@ namespace
             appendLE(out, static_cast<std::uint64_t>(r.modifiedAt));
             appendLE(out, static_cast<std::uint32_t>(r.firstBlockId));
             appendLE(out, static_cast<std::uint32_t>(r.blockCount));
+            out.push_back(static_cast<char>(r.readOnly));
         }
         for (const LinkRecord &r : m.links)
         {
@@ -245,13 +272,14 @@ namespace
         return out;
     }
 
-    bool decodePayload(const std::string &in, Metadata &m)
+    bool decodePayload(const std::string &in, Metadata &m, std::uint32_t version)
     {
         std::size_t offset = 0;
         std::uint64_t dirs = 0, files = 0, links = 0, binFiles = 0, binDirs = 0, refs = 0;
         if (!readCount(in, offset, dirs) || !readCount(in, offset, files) ||
             !readCount(in, offset, links) || !readCount(in, offset, binFiles) ||
-            !readCount(in, offset, binDirs) || !readCount(in, offset, refs)) return false;
+            !readCount(in, offset, binDirs) || !readCount(in, offset, refs))
+            return false;
 
         m.directories.reserve(static_cast<std::size_t>(dirs));
         m.files.reserve(static_cast<std::size_t>(files));
@@ -262,15 +290,24 @@ namespace
 
         for (std::uint64_t i = 0; i < dirs; ++i)
         {
-            if (offset >= in.size()) return false;
+            if (offset >= in.size())
+                return false;
             DirectoryRecord r;
             r.tree = static_cast<std::uint8_t>(in[offset++]);
-            if (!readString(in, offset, r.path)) return false;
+            if (!readString(in, offset, r.path))
+                return false;
+            if (version >= kVersion)
+            {
+                if (offset >= in.size())
+                    return false;
+                r.readOnly = static_cast<std::uint8_t>(in[offset++]);
+            }
             m.directories.push_back(std::move(r));
         }
         for (std::uint64_t i = 0; i < files; ++i)
         {
-            if (offset >= in.size()) return false;
+            if (offset >= in.size())
+                return false;
             FileRecord r;
             r.tree = static_cast<std::uint8_t>(in[offset++]);
             std::uint64_t size = 0, created = 0, modified = 0;
@@ -280,12 +317,19 @@ namespace
                 !readString(in, offset, r.extension) ||
                 !readLE(in, offset, size) || !readLE(in, offset, created) ||
                 !readLE(in, offset, modified) || !readLE(in, offset, first) ||
-                !readLE(in, offset, count)) return false;
+                !readLE(in, offset, count))
+                return false;
             r.size = static_cast<std::int64_t>(size);
             r.createdAt = static_cast<std::int64_t>(created);
             r.modifiedAt = static_cast<std::int64_t>(modified);
             r.firstBlockId = static_cast<std::int32_t>(first);
             r.blockCount = static_cast<std::int32_t>(count);
+            if (version >= kVersion)
+            {
+                if (offset >= in.size())
+                    return false;
+                r.readOnly = static_cast<std::uint8_t>(in[offset++]);
+            }
             m.files.push_back(std::move(r));
         }
         for (std::uint64_t i = 0; i < links; ++i)
@@ -312,7 +356,8 @@ namespace
         for (std::uint64_t i = 0; i < refs; ++i)
         {
             std::uint32_t id = 0, count = 0;
-            if (!readLE(in, offset, id) || !readLE(in, offset, count)) return false;
+            if (!readLE(in, offset, id) || !readLE(in, offset, count))
+                return false;
             m.references.push_back({static_cast<std::int32_t>(id), count});
         }
         return offset == in.size();
@@ -353,7 +398,7 @@ namespace
             error = "Filesystem metadata header is malformed.";
             return false;
         }
-        if (version != kVersion)
+        if (version != kVersion && version != kLegacyVersion)
         {
             error = "Filesystem metadata version is not supported.";
             return false;
@@ -390,7 +435,7 @@ namespace
 
         m = Metadata{};
         m.capacity = capacity;
-        if (!decodePayload(payload, m))
+        if (!decodePayload(payload, m, version))
         {
             error = "Filesystem metadata records are malformed.";
             return false;
@@ -421,8 +466,10 @@ namespace
                 error = "Duplicate directory path.";
                 return false;
             }
-            if (d.tree == 0 && d.path == "/Root") ++activeRoot;
-            else if (d.tree == 1 && d.path == "/RecycleBin") ++binRoot;
+            if (d.tree == 0 && d.path == "/Root")
+                ++activeRoot;
+            else if (d.tree == 1 && d.path == "/RecycleBin")
+                ++binRoot;
             else
             {
                 const std::string prefix = d.tree == 0 ? "/Root/" : "/RecycleBin/";
@@ -440,7 +487,8 @@ namespace
         }
         for (const DirectoryRecord &d : m.directories)
         {
-            if (d.path == "/Root" || d.path == "/RecycleBin") continue;
+            if (d.path == "/Root" || d.path == "/RecycleBin")
+                continue;
             const std::set<std::string> &set = d.tree == 0 ? activeDirs : binDirs;
             if (set.find(parentOf(d.path)) == set.end())
             {
@@ -501,9 +549,11 @@ namespace
                     }
                     occupied[id] = 1U;
                 }
-                if (f.tree == 1) expectedRefs[f.firstBlockId] += 1U;
+                if (f.tree == 1)
+                    expectedRefs[f.firstBlockId] += 1U;
             }
-            if (f.tree == 1) binFilePaths.insert(f.path);
+            if (f.tree == 1)
+                binFilePaths.insert(f.path);
         }
 
         for (const LinkRecord &link : m.links)
@@ -635,7 +685,8 @@ namespace
 bool FileSystem::saveMetadata(const std::string &filePath,
                               std::string *errorMessage) const
 {
-    if (errorMessage != nullptr) errorMessage->clear();
+    if (errorMessage != nullptr)
+        errorMessage->clear();
     if (filePath.empty())
     {
         setError(errorMessage, "A metadata file path is required.");
@@ -644,25 +695,22 @@ bool FileSystem::saveMetadata(const std::string &filePath,
 
     Metadata metadata = collectMetadata(*this);
     impl_->binOriginalPaths.forEach([&](const std::string &key, const std::string &value)
-    {
-        metadata.binFiles.push_back({key, value});
-    });
+                                    { metadata.binFiles.push_back({key, value}); });
     impl_->binDirectoryOriginalPaths.forEach([&](const std::string &key, const std::string &value)
-    {
-        metadata.binDirectories.push_back({key, value});
-    });
+                                             { metadata.binDirectories.push_back({key, value}); });
     impl_->blockReferenceCounts.forEach([&](int id, int count)
-    {
-        metadata.references.push_back({static_cast<std::int32_t>(id),
-                                       static_cast<std::uint32_t>(count)});
-    });
+                                        { metadata.references.push_back({static_cast<std::int32_t>(id),
+                                                                         static_cast<std::uint32_t>(count)}); });
 
     std::sort(metadata.binFiles.begin(), metadata.binFiles.end(),
-              [](const MappingRecord &a, const MappingRecord &b) { return a.key < b.key; });
+              [](const MappingRecord &a, const MappingRecord &b)
+              { return a.key < b.key; });
     std::sort(metadata.binDirectories.begin(), metadata.binDirectories.end(),
-              [](const MappingRecord &a, const MappingRecord &b) { return a.key < b.key; });
+              [](const MappingRecord &a, const MappingRecord &b)
+              { return a.key < b.key; });
     std::sort(metadata.references.begin(), metadata.references.end(),
-              [](const RefRecord &a, const RefRecord &b) { return a.blockId < b.blockId; });
+              [](const RefRecord &a, const RefRecord &b)
+              { return a.blockId < b.blockId; });
 
     std::string validationError;
     if (!validateMetadata(metadata, diskCapacity(), validationError))
@@ -693,7 +741,7 @@ bool FileSystem::saveMetadata(const std::string &filePath,
             if (copyError)
             {
                 setError(errorMessage, "Could not preserve previous metadata: " +
-                                       copyError.message());
+                                           copyError.message());
                 return false;
             }
         }
@@ -711,7 +759,8 @@ bool FileSystem::saveMetadata(const std::string &filePath,
 bool FileSystem::loadMetadata(const std::string &filePath,
                               std::string *errorMessage)
 {
-    if (errorMessage != nullptr) errorMessage->clear();
+    if (errorMessage != nullptr)
+        errorMessage->clear();
     if (filePath.empty())
     {
         setError(errorMessage, "A metadata file path is required.");
@@ -740,36 +789,44 @@ bool FileSystem::loadMetadata(const std::string &filePath,
         std::sort(directories.begin(), directories.end(),
                   [](const DirectoryRecord &a, const DirectoryRecord &b)
                   {
-                      if (a.tree != b.tree) return a.tree < b.tree;
-                      if (a.path.size() != b.path.size()) return a.path.size() < b.path.size();
+                      if (a.tree != b.tree)
+                          return a.tree < b.tree;
+                      if (a.path.size() != b.path.size())
+                          return a.path.size() < b.path.size();
                       return a.path < b.path;
                   });
 
         for (const DirectoryRecord &record : directories)
         {
-            if (record.path == "/Root" || record.path == "/RecycleBin") continue;
+            if (record.path == "/Root" || record.path == "/RecycleBin")
+                continue;
             const std::string parent = parentOf(record.path);
             const std::string name = leafOf(record.path);
             if (record.tree == 0)
             {
-                if (staged.createDirectory(parent, name) == nullptr)
+                Directory *created = staged.createDirectory(parent, name);
+                if (created == nullptr)
                 {
                     setError(errorMessage, "Could not reconstruct directory " + record.path);
                     return false;
                 }
+                created->readOnly = record.readOnly != 0;
             }
             else
             {
                 Directory *binRoot = staged.impl_->recycleBinTree.getRoot();
                 Directory *binParent = staged.impl_->pathResolver.resolveDirectory(
                     binRoot, binRoot, parent);
-                if (binParent == nullptr ||
-                    staged.impl_->recycleBinTree.createDirectory(binParent, name) == nullptr)
+                Directory *created = binParent == nullptr
+                                         ? nullptr
+                                         : staged.impl_->recycleBinTree.createDirectory(binParent, name);
+                if (created == nullptr)
                 {
                     setError(errorMessage, "Could not reconstruct recycle-bin directory " +
-                                           record.path);
+                                               record.path);
                     return false;
                 }
+                created->readOnly = record.readOnly != 0;
             }
         }
 
@@ -785,6 +842,7 @@ bool FileSystem::loadMetadata(const std::string &filePath,
                     return false;
                 }
                 assignFile(*file, record, staged);
+                file->readOnly = record.readOnly != 0;
             }
             else
             {
@@ -794,13 +852,14 @@ bool FileSystem::loadMetadata(const std::string &filePath,
                 if (binParent == nullptr)
                 {
                     setError(errorMessage, "Could not locate recycle-bin folder for " +
-                                           record.path);
+                                               record.path);
                     return false;
                 }
                 if (binParent->files == nullptr)
                     binParent->files = new LinkedList<FileNode>();
                 FileNode file;
                 assignFile(file, record, staged);
+                file.readOnly = record.readOnly != 0;
                 binParent->files->append(file);
             }
         }
@@ -847,7 +906,7 @@ bool FileSystem::loadMetadata(const std::string &filePath,
     catch (const std::exception &exception)
     {
         setError(errorMessage, std::string("Could not rebuild filesystem metadata: ") +
-                               exception.what());
+                                   exception.what());
         return false;
     }
 }
@@ -856,7 +915,8 @@ bool FileSystem::saveState(const std::string &metadataPath,
                            const std::string &blockContentsPath,
                            std::string *errorMessage) const
 {
-    if (errorMessage != nullptr) errorMessage->clear();
+    if (errorMessage != nullptr)
+        errorMessage->clear();
     if (metadataPath.empty() || blockContentsPath.empty())
     {
         setError(errorMessage, "Both metadata and block-content paths are required.");
@@ -1013,8 +1073,10 @@ bool FileSystem::loadState(const std::string &metadataPath,
                            bool *recoveredFromBackup,
                            std::string *errorMessage)
 {
-    if (recoveredFromBackup != nullptr) *recoveredFromBackup = false;
-    if (errorMessage != nullptr) errorMessage->clear();
+    if (recoveredFromBackup != nullptr)
+        *recoveredFromBackup = false;
+    if (errorMessage != nullptr)
+        errorMessage->clear();
     if (metadataPath.empty() || blockContentsPath.empty())
     {
         setError(errorMessage, "Both metadata and block-content paths are required.");
@@ -1103,6 +1165,6 @@ bool FileSystem::loadState(const std::string &metadataPath,
     }
 
     setError(errorMessage, "Current save rejected: " + primaryError +
-                           " Backup recovery failed: " + backupError);
+                               " Backup recovery failed: " + backupError);
     return false;
 }

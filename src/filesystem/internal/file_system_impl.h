@@ -36,6 +36,34 @@ public:
 
     PathResolver pathResolver;
 
+    ErrorKind lastErrorKind = ErrorKind::None;
+    std::string lastErrorText;
+
+    void clearError()
+    {
+        lastErrorKind = ErrorKind::None;
+        lastErrorText.clear();
+    }
+
+    void setError(ErrorKind kind, const std::string &text)
+    {
+        lastErrorKind = kind;
+        lastErrorText = text;
+    }
+
+    bool fail(ErrorKind kind, const std::string &text)
+    {
+        setError(kind, text);
+        return false;
+    }
+
+    template <typename T>
+    T *failPtr(ErrorKind kind, const std::string &text)
+    {
+        setError(kind, text);
+        return nullptr;
+    }
+
     explicit Impl(int diskCapacity) : blockManager(diskCapacity), symbolicLinkGraph(true)
     {
         recycleBinTree.getRoot()->name = "RecycleBin";

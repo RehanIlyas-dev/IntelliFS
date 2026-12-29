@@ -15,6 +15,7 @@ struct FileNode
     std::time_t modifiedAt;
 
     Block *firstBlock;
+    bool readOnly;
 
     FileNode()
     {
@@ -26,5 +27,6 @@ struct FileNode
         createdAt = 0;
         modifiedAt = 0;
         firstBlock = nullptr;
+        readOnly = false;
     }
 };

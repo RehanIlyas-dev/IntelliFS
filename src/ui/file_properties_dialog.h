@@ -17,5 +17,6 @@ public:
         const QString &created,
         const QString &modified,
         const QString &extra = QString(),
+        const QString &readOnly = QString(),
         QWidget *parent = nullptr);
 };

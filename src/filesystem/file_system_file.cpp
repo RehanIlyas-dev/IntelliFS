@@ -7,9 +7,12 @@
 
 bool FileSystem::renameFile(const std::string &filePath, const std::string &newName, const std::string &newExtension)
 {
+    impl_->clearError();
+
     if (newName.empty() || newName == "." || newName == ".." || newName.find('/') != std::string::npos || newExtension.find('/') != std::string::npos)
     {
-        return false;
+        return impl_->fail(ErrorKind::InvalidPath,
+                           "New file name and extension must be valid and cannot contain slashes.");
     }
 
     Directory *directory = nullptr;
@@ -17,12 +20,18 @@ bool FileSystem::renameFile(const std::string &filePath, const std::string &newN
 
     if (!impl_->resolveFilePath(filePath, directory, oldFileName))
     {
-        return false;
+        return impl_->fail(ErrorKind::InvalidPath, "File not found: " + filePath);
     }
 
     if (directory == nullptr || directory->files == nullptr)
     {
-        return false;
+        return impl_->fail(ErrorKind::InvalidPath, "File not found: " + filePath);
+    }
+
+    if (directory->readOnly)
+    {
+        return impl_->fail(ErrorKind::PermissionDenied,
+                           "Directory is read-only: " + impl_->getDirectoryPath(directory));
     }
 
     const std::string directoryPath = impl_->getDirectoryPath(directory);
@@ -33,7 +42,8 @@ bool FileSystem::renameFile(const std::string &filePath, const std::string &newN
 
     if (impl_->symbolicLinkTargets.contains(newCanonicalPath))
     {
-        return false;
+        return impl_->fail(ErrorKind::DuplicateName,
+                           "An entry named " + newCanonicalPath + " already exists.");
     }
 
     std::string renamedName = newName;
@@ -53,6 +63,12 @@ bool FileSystem::renameFile(const std::string &filePath, const std::string &newN
             return false;
         }
 
+        if (file.readOnly)
+        {
+            return impl_->fail(ErrorKind::PermissionDenied,
+                               "File is read-only: " + oldCanonicalPath);
+        }
+
         if (oldCanonicalPath == newCanonicalPath)
         {
             return true;
@@ -65,13 +81,15 @@ bool FileSystem::renameFile(const std::string &filePath, const std::string &newN
 
             if (&otherFile != &file && otherFile.name == newName && otherFile.extension == newExtension)
             {
-                return false;
+                return impl_->fail(ErrorKind::DuplicateName,
+                                   "A file named " + newCanonicalPath + " already exists.");
             }
         }
 
         if (impl_->fileIndex.contains(newCanonicalPath))
         {
-            return false;
+            return impl_->fail(ErrorKind::DuplicateName,
+                               "An entry named " + newCanonicalPath + " already exists.");
         }
 
         // Add the new index entry before removing the old one
@@ -111,13 +129,16 @@ bool FileSystem::renameFile(const std::string &filePath, const std::string &newN
 
 FileNode *FileSystem::copyFile(const std::string &sourceFilePath, const std::string &destinationDirectoryPath, const std::string &newName)
 {
+    impl_->clearError();
+
     // Resolve the source path into its parent directory and filename
     Directory *sourceDirectory = nullptr;
     std::string sourceEntryName;
 
     if (!impl_->resolveFilePath(sourceFilePath, sourceDirectory, sourceEntryName))
     {
-        return nullptr;
+        return impl_->failPtr<FileNode>(ErrorKind::InvalidPath,
+                                        "Source file not found: " + sourceFilePath);
     }
 
     if (sourceDirectory == nullptr || sourceDirectory->files == nullptr)
@@ -167,7 +188,8 @@ FileNode *FileSystem::copyFile(const std::string &sourceFilePath, const std::str
     // Validate the copied filename
     if (copyName.empty() || copyName == "." || copyName == ".." || copyName.find('/') != std::string::npos || sourceFile->extension.find('/') != std::string::npos)
     {
-        return nullptr;
+        return impl_->failPtr<FileNode>(ErrorKind::InvalidPath,
+                                        "Invalid name for the copied file.");
     }
 
     // Prevent duplicate files in the destination directory
@@ -179,7 +201,10 @@ FileNode *FileSystem::copyFile(const std::string &sourceFilePath, const std::str
 
             if (existing.name == copyName && existing.extension == sourceFile->extension)
             {
-                return nullptr;
+                return impl_->failPtr<FileNode>(
+                    ErrorKind::DuplicateName,
+                    "A file named " + copyName + sourceFile->extension +
+                        " already exists in the destination directory.");
             }
         }
     }
@@ -187,14 +212,12 @@ FileNode *FileSystem::copyFile(const std::string &sourceFilePath, const std::str
     // Build and check the destination index key
     const std::string destinationFilePath = impl_->getDirectoryPath(destinationDirectory) + "/" + copyName + sourceFile->extension;
 
-    if (impl_->symbolicLinkTargets.contains(destinationFilePath))
+    if (impl_->symbolicLinkTargets.contains(destinationFilePath) ||
+        impl_->fileIndex.contains(destinationFilePath))
     {
-        return nullptr;
-    }
-
-    if (impl_->fileIndex.contains(destinationFilePath))
-    {
-        return nullptr;
+        return impl_->failPtr<FileNode>(
+            ErrorKind::DuplicateName,
+            "An entry named " + destinationFilePath + " already exists.");
     }
 
     // Read the authoritative content from the virtual disk before copying
@@ -212,17 +235,19 @@ FileNode *FileSystem::copyFile(const std::string &sourceFilePath, const std::str
 // Delete a file
 bool FileSystem::deleteFile(const std::string &filePath)
 {
+    impl_->clearError();
+
     Directory *directory = nullptr;
     std::string fileName;
 
     if (!impl_->resolveFilePath(filePath, directory, fileName))
     {
-        return false;
+        return impl_->fail(ErrorKind::InvalidPath, "Invalid file path: " + filePath);
     }
 
     if (directory == nullptr || directory->files == nullptr)
     {
-        return false;
+        return impl_->fail(ErrorKind::NotFound, "File not found: " + filePath);
     }
 
     const std::string canonicalFilePath = impl_->getDirectoryPath(directory) + "/" + fileName;
@@ -233,6 +258,12 @@ bool FileSystem::deleteFile(const std::string &filePath)
 
         if (file.name + file.extension == fileName)
         {
+            if (file.readOnly || directory->readOnly)
+            {
+                return impl_->fail(ErrorKind::PermissionDenied,
+                                   "File is read-only: " + canonicalFilePath);
+            }
+
             impl_->fileIndex.remove(canonicalFilePath);
 
             impl_->blockManager.releaseBlocks(file.firstBlock, file.blockCount);
@@ -248,6 +279,8 @@ bool FileSystem::deleteFile(const std::string &filePath)
 
 bool FileSystem::moveFile(const std::string &sourceFilePath, const std::string &destinationDirectoryPath)
 {
+    impl_->clearError();
+
     // Resolve the source file's parent and filename
     Directory *sourceDirectory = nullptr;
     std::string fileName;
@@ -283,7 +316,13 @@ bool FileSystem::moveFile(const std::string &sourceFilePath, const std::string &
 
     if (sourceFile == nullptr)
     {
-        return false;
+        return impl_->fail(ErrorKind::NotFound, "File not found: " + sourceFilePath);
+    }
+
+    if (sourceFile->readOnly || sourceDirectory->readOnly || destinationDirectory->readOnly)
+    {
+        return impl_->fail(ErrorKind::PermissionDenied,
+                           "File or directory is read-only: " + sourceFilePath);
     }
 
     // Construct and validate the original index key
@@ -408,16 +447,26 @@ FileNode *FileSystem::createFile(
     const std::string &extension,
     const std::string &content)
 {
+    impl_->clearError();
+
     if (fileName.empty() || fileName.find('/') != std::string::npos || extension.find('/') != std::string::npos)
     {
-        return nullptr;
+        return impl_->failPtr<FileNode>(ErrorKind::InvalidPath,
+                                        "File name and extension must be non-empty and cannot contain slashes.");
     }
 
     Directory *directory = impl_->resolveDirectory(directoryPath);
 
     if (directory == nullptr)
     {
-        return nullptr;
+        return impl_->failPtr<FileNode>(ErrorKind::InvalidPath,
+                                        "Parent directory not found: " + directoryPath);
+    }
+
+    if (directory->readOnly)
+    {
+        return impl_->failPtr<FileNode>(ErrorKind::PermissionDenied,
+                                        "Directory is read-only: " + directoryPath);
     }
 
     // Build the path without the extension, then add it for the index key
@@ -426,14 +475,22 @@ FileNode *FileSystem::createFile(
 
     const std::string filePath = canonicalFilePath + extension;
 
-    if (impl_->symbolicLinkTargets.contains(filePath))
+    if (impl_->symbolicLinkTargets.contains(filePath) || impl_->fileIndex.contains(filePath))
     {
-        return nullptr;
+        return impl_->failPtr<FileNode>(ErrorKind::DuplicateName,
+                                        "An entry named " + filePath + " already exists.");
     }
 
-    if (impl_->fileIndex.contains(filePath))
+    const int requiredBlocks = requiredBlocksFor(content.size());
+    const int freeBlocks = impl_->blockManager.freeBlockCount();
+
+    if (requiredBlocks > freeBlocks)
     {
-        return nullptr;
+        return impl_->failPtr<FileNode>(
+            ErrorKind::DiskFull,
+            "Not enough free blocks to create " + filePath + ". Need " +
+                std::to_string(requiredBlocks) + " block(s), " +
+                std::to_string(freeBlocks) + " free.");
     }
 
     if (directory->files == nullptr)
@@ -453,7 +510,10 @@ FileNode *FileSystem::createFile(
     // Allocate disk blocks
     if (!impl_->blockManager.allocateBlocks(content, newFile.firstBlock, newFile.blockCount))
     {
-        return nullptr;
+        return impl_->failPtr<FileNode>(
+            ErrorKind::DiskFull,
+            "Could not allocate " + std::to_string(requiredBlocks) +
+                " block(s) for " + filePath + ".");
     }
 
     directory->files->append(newFile);
@@ -571,12 +631,14 @@ bool FileSystem::readFileContent(const std::string &filePath, std::string &conte
 
 bool FileSystem::writeFileContent(const std::string &filePath, const std::string &content)
 {
+    impl_->clearError();
+
     Directory *directory = nullptr;
     std::string entryName;
 
     if (!impl_->resolveFilePath(filePath, directory, entryName))
     {
-        return false;
+        return impl_->fail(ErrorKind::InvalidPath, "Invalid file path: " + filePath);
     }
 
     if (directory == nullptr)
@@ -627,10 +689,30 @@ bool FileSystem::writeFileContent(const std::string &filePath, const std::string
             return false;
         }
 
+        if (file.readOnly || directory->readOnly)
+        {
+            return impl_->fail(ErrorKind::PermissionDenied,
+                               "File is read-only: " + actualFilePath);
+        }
+
         if (!impl_->blockManager.writeBlocks(
                 file.firstBlock, file.blockCount, content))
         {
-            return false;
+            const int requiredBlocks = requiredBlocksFor(content.size());
+            const int freeBlocks = impl_->blockManager.freeBlockCount();
+            const int reusableBlocks = file.blockCount;
+
+            if (requiredBlocks > freeBlocks + reusableBlocks)
+            {
+                return impl_->fail(
+                    ErrorKind::DiskFull,
+                    "Not enough free blocks to save " + actualFilePath + ". Need " +
+                        std::to_string(requiredBlocks) + " block(s), " +
+                        std::to_string(freeBlocks) + " free.");
+            }
+
+            return impl_->fail(ErrorKind::Generic,
+                               "Could not write disk blocks for " + actualFilePath + ".");
         }
 
         file.content = content;

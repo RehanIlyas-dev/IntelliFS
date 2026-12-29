@@ -413,9 +413,26 @@ bool FileSystem::Impl::restoreSingleFileFromBin(const std::string &canonicalBinP
 
 bool FileSystem::moveToRecycleBin(const std::string &path)
 {
+    impl_->clearError();
+
     const std::string cleanPath = trimTrailingSlashes(path);
     if (cleanPath.empty() || cleanPath == "/" || impl_->isSymbolicLinkPath(cleanPath))
-        return false;
+        return impl_->fail(ErrorKind::InvalidPath, "Invalid path for Recycle Bin: " + path);
+
+    Directory *fileParent = nullptr;
+    std::string fileEntry;
+    const bool inReadOnlyDirectory =
+        impl_->resolveFilePath(cleanPath, fileParent, fileEntry) &&
+        fileParent != nullptr && fileParent->readOnly;
+
+    Directory *dirTarget = impl_->resolveDirectory(cleanPath);
+
+    if (isReadOnly(cleanPath) || inReadOnlyDirectory ||
+        (dirTarget != nullptr && dirTarget->parent != nullptr && dirTarget->parent->readOnly))
+    {
+        return impl_->fail(ErrorKind::PermissionDenied,
+                           "Entry is read-only: " + cleanPath);
+    }
 
     if (Directory *source = impl_->resolveDirectory(cleanPath))
     {
