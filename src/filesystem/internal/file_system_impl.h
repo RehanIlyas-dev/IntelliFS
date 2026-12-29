@@ -31,6 +31,7 @@ public:
 
     NaryTree recycleBinTree;
     HashMap<std::string, std::string> binOriginalPaths;
+    HashMap<std::string, std::string> binDirectoryOriginalPaths;
     HashMap<int, int> blockReferenceCounts;
 
     PathResolver pathResolver;

@@ -18,6 +18,7 @@
 #include "file_properties_dialog.h"
 #include "numeric_column_delegate.h"
 #include "redo_text_edit.h"
+#include "recycle_bin_dialog.h"
 #include "search_results_model.h"
 #include "style_icons.h"
 #include "text_editor_widget.h"
@@ -38,6 +39,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSet>
 #include <QShortcut>
@@ -175,6 +177,8 @@ MainWindow::MainWindow(FileSystem &fileSystem, QWidget *parent)
       renameAction_(nullptr),
       copyAction_(nullptr),
       moveAction_(nullptr),
+      moveToBinAction_(nullptr),
+      recycleBinAction_(nullptr),
       createLinkAction_(nullptr),
       deleteLinkAction_(nullptr),
       propertiesAction_(nullptr),
@@ -264,6 +268,10 @@ void MainWindow::setupToolBar()
                                   { createSymbolicLink(); });
     deleteLinkAction_ = addAction(tr("Delete Link"), style_icons::Role::DeleteLink, [this]()
                                   { deleteSymbolicLink(); });
+    moveToBinAction_ = addAction(tr("Move to Bin"), style_icons::Role::Delete, [this]()
+                                 { moveSelectedToRecycleBin(); });
+    recycleBinAction_ = addAction(tr("Recycle Bin"), style_icons::Role::Move, [this]()
+                                  { openRecycleBin(); });
     propertiesAction_ = addAction(tr("Properties"), style_icons::Role::Properties, [this]()
                                   { showProperties(); });
 
@@ -290,7 +298,7 @@ void MainWindow::setupFilterBar()
     viewModeCombo_->addItem(tr("Category"), static_cast<int>(ViewMode::Category));
     viewModeCombo_->addItem(tr("Search Results"), static_cast<int>(ViewMode::SearchResults));
 
-    categoryCombo_->addItems({tr("Code"), tr("Text"), tr("Data"), tr("Web"), tr("Other"), tr("Links")});
+    categoryCombo_->addItems({tr("Code"), tr("Text"), tr("Data"), tr("Web"), tr("Other")});
     categoryCombo_->setCurrentIndex(1); // default to Text category (app starts with .txt files)
     categoryCombo_->setEnabled(false);
 
@@ -312,7 +320,25 @@ void MainWindow::setupFilterBar()
     filterRow->addWidget(advancedButton);
     filterRow->addWidget(clearButton);
 
-    layout->insertLayout(1, filterRow);
+    // Keep the recycle-bin controls in the central window, not only on the
+    // toolbar where they can be hidden by toolbar overflow.
+    auto *recycleBinRow = new QHBoxLayout();
+    auto *moveSelectedToBinButton =
+        new QPushButton(tr("Move Selected to Recycle Bin"), central);
+    auto *openRecycleBinButton =
+        new QPushButton(tr("Open Recycle Bin"), central);
+
+    recycleBinRow->addWidget(moveSelectedToBinButton);
+    recycleBinRow->addWidget(openRecycleBinButton);
+    recycleBinRow->addStretch();
+
+    layout->insertLayout(1, recycleBinRow);
+    layout->insertLayout(2, filterRow);
+
+    connect(moveSelectedToBinButton, &QPushButton::clicked,
+            this, &MainWindow::moveSelectedToRecycleBin);
+    connect(openRecycleBinButton, &QPushButton::clicked,
+            this, &MainWindow::openRecycleBin);
 
     connect(searchButton, &QPushButton::clicked, this, &MainWindow::showSearchResults);
     connect(searchLineEdit_, &QLineEdit::returnPressed, this, &MainWindow::showSearchResults);
@@ -402,6 +428,14 @@ void MainWindow::showDirectoryContextMenu(const QPoint &position)
 
     if (index.isValid())
     {
+        if (currentDirectoryPath_ != QStringLiteral("/Root"))
+        {
+            QAction *moveDirectoryToBin = menu.addAction(tr("Move Directory to Recycle Bin"));
+            connect(moveDirectoryToBin, &QAction::triggered, this,
+                    [this]() { moveCurrentDirectoryToRecycleBin(); });
+            menu.addSeparator();
+        }
+
         menu.addAction(createFileAction_);
         menu.addAction(createLinkAction_);
     }
@@ -453,6 +487,7 @@ void MainWindow::showFileContextMenu(const QPoint &position)
         menu.addAction(renameAction_);
         menu.addAction(copyAction_);
         menu.addAction(moveAction_);
+        menu.addAction(moveToBinAction_);
         menu.addAction(deleteAction_);
         menu.addSeparator();
         menu.addAction(createLinkAction_);
@@ -972,46 +1007,6 @@ std::vector<FileSearchResult> MainWindow::collectCategoryResults(const QString &
 {
     std::vector<FileSearchResult> results;
 
-    if (category == QStringLiteral("Links"))
-    {
-        std::vector<std::string> pending;
-        pending.push_back("/Root");
-
-        while (!pending.empty())
-        {
-            const std::string dirPath = pending.back();
-            pending.pop_back();
-
-            Directory *directory = fileSystem_.findDirectory(dirPath);
-            if (directory == nullptr)
-            {
-                continue;
-            }
-
-            PathResolver resolver;
-            const std::string canonical = resolver.canonicalPath(directory);
-            const LinkedList<SymbolicLink> *links = fileSystem_.listSymbolicLinks(dirPath);
-
-            if (links != nullptr)
-            {
-                for (int i = 0; i < links->size(); i++)
-                {
-                    const SymbolicLink &link = links->get(i);
-                    // Represent links in search results as a pseudo file entry? skip in this model.
-                    (void)link;
-                }
-            }
-
-            for (Directory *child = directory->firstChild; child != nullptr; child = child->nextSibling)
-            {
-                pending.push_back(canonical == "/" ? ("/" + child->name) : (canonical + "/" + child->name));
-            }
-        }
-
-        // Links are not FileSearchResult file entries; show no file rows but report status.
-        return results;
-    }
-
     const std::vector<FileSearchResult> all = fileSystem_.listFilesRecursive("/Root");
 
     for (const FileSearchResult &result : all)
@@ -1064,15 +1059,8 @@ std::vector<FileSearchResult> MainWindow::collectAdvancedResults(const FileFilte
             }
         }
 
-        if (spec.category != QStringLiteral("Any") && spec.category != QStringLiteral("Links"))
-        {
-            if (!matchesCategory(ext, spec.category))
-            {
-                continue;
-            }
-        }
-
-        if (spec.category == QStringLiteral("Links"))
+        if (spec.category != QStringLiteral("Any") &&
+            !matchesCategory(ext, spec.category))
         {
             continue;
         }
@@ -1107,14 +1095,10 @@ void MainWindow::showCategoryResults()
     updatePathDisplay();
     updateStatusBar();
 
-    if (category == QStringLiteral("Links"))
-    {
-        statusLabel_->setText(tr("Links category is not available in search results because links are not file entries. Use the directory view to browse links."));
-    }
-    else
-    {
-        statusLabel_->setText(tr("Category '%1': %2 result(s).").arg(category).arg(proxyModel_->rowCount()));
-    }
+    statusLabel_->setText(
+        tr("Category '%1': %2 result(s).")
+            .arg(category)
+            .arg(proxyModel_->rowCount()));
 }
 
 void MainWindow::showSearchResults()
@@ -1581,6 +1565,97 @@ void MainWindow::moveFile()
         tr("Move failed. Choose a different destination directory or a different file name."));
 }
 
+
+void MainWindow::moveSelectedToRecycleBin()
+{
+    if (selectedEntryName_.isEmpty())
+    {
+        statusLabel_->setText(
+            tr("Select a file first. To move a directory, right-click it in the directory tree."));
+        return;
+    }
+
+    if (selectedEntryIsLink_)
+    {
+        statusLabel_->setText(tr("Symbolic links cannot be moved to the Recycle Bin."));
+        return;
+    }
+
+    const std::string parentPath = selectedDirectoryPath();
+    const std::string filePath = trimTrailingSlash(parentPath) + "/" +
+                                 selectedEntryName_.toStdString();
+
+    const QMessageBox::StandardButton answer = QMessageBox::question(
+        this,
+        tr("Move to Recycle Bin"),
+        tr("Move '%1' to the Recycle Bin? Its disk blocks will remain allocated until the bin is emptied.")
+            .arg(selectedEntryName_),
+        QMessageBox::Yes | QMessageBox::No,
+        QMessageBox::No);
+
+    if (answer != QMessageBox::Yes)
+    {
+        return;
+    }
+
+    const bool moved = fileSystem_.moveToRecycleBin(filePath);
+    finishOperation(
+        moved,
+        tr("'%1' was moved to the Recycle Bin. You can restore it from the Recycle Bin window.")
+            .arg(selectedEntryName_),
+        tr("Could not move this entry to the Recycle Bin. It may no longer exist or may be a symbolic link."));
+}
+
+void MainWindow::moveCurrentDirectoryToRecycleBin()
+{
+    const std::string directoryPath = trimTrailingSlash(currentDirectoryPath_.trimmed().toStdString());
+
+    if (directoryPath.empty() || directoryPath == "/Root")
+    {
+        statusLabel_->setText(tr("The Root directory cannot be moved to the Recycle Bin."));
+        return;
+    }
+
+    const QMessageBox::StandardButton answer = QMessageBox::question(
+        this,
+        tr("Move Directory to Recycle Bin"),
+        tr("Move '%1' and all its files to the Recycle Bin? Disk blocks will remain allocated until the bin is emptied.")
+            .arg(QString::fromStdString(directoryPath)),
+        QMessageBox::Yes | QMessageBox::No,
+        QMessageBox::No);
+
+    if (answer != QMessageBox::Yes)
+    {
+        return;
+    }
+
+    const std::size_t slash = directoryPath.find_last_of('/');
+    const std::string parentPath =
+        slash == std::string::npos || slash == 0 ? "/" : directoryPath.substr(0, slash);
+
+    const bool moved = fileSystem_.moveToRecycleBin(directoryPath);
+
+    if (moved)
+    {
+        setCurrentDirectory(parentPath);
+    }
+
+    finishOperation(
+        moved,
+        tr("Directory moved to the Recycle Bin."),
+        tr("Could not move this directory. The Root directory and directories containing symbolic links cannot be moved."));
+}
+
+void MainWindow::openRecycleBin()
+{
+    RecycleBinDialog dialog(fileSystem_, this);
+    dialog.exec();
+
+    refreshViews();
+    statusLabel_->setText(
+        tr("Recycle Bin: %1 file(s).").arg(fileSystem_.recycleBinEntryCount()));
+}
+
 void MainWindow::createSymbolicLink()
 {
     QString directoryPath = currentDirectoryPath_;
@@ -1665,6 +1740,14 @@ void MainWindow::redoOperation()
         tr("Redo failed. The original path or name may no longer be available."));
 }
 
+void MainWindow::setPersistenceFiles(
+    const std::string &metadataPath,
+    const std::string &blockContentsPath)
+{
+    metadataPersistencePath_ = metadataPath;
+    blockPersistencePath_ = blockContentsPath;
+}
+
 void MainWindow::closeEvent(QCloseEvent *event)
 {
     if (editor_ != nullptr && editor_->isVisible() && !editor_->close())
@@ -1673,5 +1756,19 @@ void MainWindow::closeEvent(QCloseEvent *event)
         return;
     }
 
+    if (!metadataPersistencePath_.empty() && !blockPersistencePath_.empty())
+    {
+        std::string errorMessage;
+        if (!fileSystem_.saveState(
+                metadataPersistencePath_, blockPersistencePath_, &errorMessage))
+        {
+            QMessageBox::warning(
+                this, tr("Could Not Save IntelliFS"),
+                tr("The state was not saved. The window will remain open so you can retry."
+                   "\n\n%1").arg(QString::fromStdString(errorMessage)));
+            event->ignore();
+            return;
+        }
+    }
     event->accept();
 }

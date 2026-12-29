@@ -19,6 +19,8 @@ add_library(intellifs_filesystem STATIC
   src/filesystem/file_system_search.cpp
   src/filesystem/file_system_symbolic_link.cpp
   src/filesystem/file_system_recycle_bin.cpp
+  src/filesystem/file_system_persistence.cpp
+  src/filesystem/file_system_metadata.cpp
 )
 
 add_library(intellifs_commands STATIC
@@ -53,6 +55,8 @@ add_executable(IntelliFS
   src/ui/advanced_filter_dialog.cpp
   src/ui/file_properties_dialog.h
   src/ui/file_properties_dialog.cpp
+  src/ui/recycle_bin_dialog.h
+  src/ui/recycle_bin_dialog.cpp
   src/ui/main_window.h
   src/ui/main_window.cpp
   src/ui/text_editor_widget.h
@@ -116,6 +120,8 @@ target_link_libraries(test_move_operations PRIVATE intellifs_filesystem)
 target_link_libraries(test_file_system_search PRIVATE intellifs_filesystem)
 add_executable(test_recycle_bin tests/test_recycle_bin.cpp)
 target_link_libraries(test_recycle_bin PRIVATE intellifs_filesystem)
+add_executable(test_disk_content_persistence tests/test_disk_content_persistence.cpp)
+target_link_libraries(test_disk_content_persistence PRIVATE intellifs_filesystem)
 add_executable(test_symbolic_links tests/test_symbolic_links.cpp)
 target_link_libraries(test_symbolic_links PRIVATE intellifs_filesystem)
 
@@ -180,3 +186,7 @@ add_test(
 
 add_test(NAME symbolic_links COMMAND test_symbolic_links)
 add_test(NAME recycle_bin COMMAND test_recycle_bin)
+add_test(NAME disk_content_persistence COMMAND test_disk_content_persistence)
+add_executable(test_filesystem_persistence tests/test_filesystem_persistence.cpp)
+target_link_libraries(test_filesystem_persistence PRIVATE intellifs_filesystem)
+add_test(NAME filesystem_persistence COMMAND test_filesystem_persistence)

@@ -34,6 +34,8 @@ class MainWindow final : public QMainWindow
 
 public:
     explicit MainWindow(FileSystem &fileSystem, QWidget *parent = nullptr);
+    void setPersistenceFiles(const std::string &metadataPath,
+                             const std::string &blockContentsPath);
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -108,6 +110,9 @@ private:
     void renameFile();
     void copyFile();
     void moveFile();
+    void moveSelectedToRecycleBin();
+    void moveCurrentDirectoryToRecycleBin();
+    void openRecycleBin();
     void createSymbolicLink();
     void deleteSymbolicLink();
     void undoOperation();
@@ -141,6 +146,8 @@ private:
     QAction *renameAction_;
     QAction *copyAction_;
     QAction *moveAction_;
+    QAction *moveToBinAction_;
+    QAction *recycleBinAction_;
     QAction *createLinkAction_;
     QAction *deleteLinkAction_;
     QAction *propertiesAction_;
@@ -153,4 +160,6 @@ private:
     int sortColumn_;
     Qt::SortOrder sortOrder_;
     ViewMode viewMode_;
+    std::string metadataPersistencePath_;
+    std::string blockPersistencePath_;
 };
