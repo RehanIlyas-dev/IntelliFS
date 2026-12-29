@@ -14,6 +14,7 @@ FilePropertiesDialog::FilePropertiesDialog(
     const QString &created,
     const QString &modified,
     const QString &extra,
+    const QString &readOnly,
     QWidget *parent)
     : QDialog(parent)
 {
@@ -30,6 +31,11 @@ FilePropertiesDialog::FilePropertiesDialog(
     form->addRow(tr("Blocks:"), new QLabel(blocks, this));
     form->addRow(tr("Created:"), new QLabel(created, this));
     form->addRow(tr("Modified:"), new QLabel(modified, this));
+
+    if (!readOnly.isEmpty())
+    {
+        form->addRow(tr("Read-only:"), new QLabel(readOnly, this));
+    }
 
     if (!extra.isEmpty())
     {

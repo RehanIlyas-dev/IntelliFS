@@ -21,6 +21,7 @@ add_library(intellifs_filesystem STATIC
   src/filesystem/file_system_recycle_bin.cpp
   src/filesystem/file_system_persistence.cpp
   src/filesystem/file_system_metadata.cpp
+  src/filesystem/file_system_permissions.cpp
 )
 
 add_library(intellifs_commands STATIC
@@ -49,6 +50,12 @@ add_executable(IntelliFS
   src/ui/search_results_model.cpp
   src/ui/numeric_column_delegate.h
   src/ui/numeric_column_delegate.cpp
+  src/ui/error_reporter.h
+  src/ui/error_reporter.cpp
+  src/ui/input_validation.h
+  src/ui/input_validation.cpp
+  src/ui/duplicate_name_dialog.h
+  src/ui/duplicate_name_dialog.cpp
   src/ui/file_filter_proxy_model.h
   src/ui/file_filter_proxy_model.cpp
   src/ui/advanced_filter_dialog.h
@@ -167,6 +174,21 @@ target_link_libraries(
 add_test(
   NAME text_editor_backend
   COMMAND test_text_editor_backend
+)
+
+add_executable(
+  test_error_handling
+  tests/test_error_handling.cpp
+)
+
+target_link_libraries(
+  test_error_handling
+  PRIVATE intellifs_filesystem
+)
+
+add_test(
+  NAME error_handling
+  COMMAND test_error_handling
 )
 
 add_executable(

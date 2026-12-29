@@ -79,6 +79,7 @@ private:
     void runCommand(std::shared_ptr<Command> command,
                     const QString &successMessage,
                     const QString &failureMessage = QString());
+    QStringList entryNamesIn(const std::string &directoryPath) const;
     QString validateTransfer(const std::string &source,
                              const std::string &destinationDirectory,
                              const std::string &destinationPath) const;
@@ -113,6 +114,8 @@ private:
     void moveSelectedToRecycleBin();
     void moveCurrentDirectoryToRecycleBin();
     void openRecycleBin();
+    void toggleReadOnlyForSelected();
+    void toggleReadOnlyForDirectory();
     void createSymbolicLink();
     void deleteSymbolicLink();
     void undoOperation();
@@ -148,6 +151,7 @@ private:
     QAction *moveAction_;
     QAction *moveToBinAction_;
     QAction *recycleBinAction_;
+    QAction *toggleReadOnlyAction_;
     QAction *createLinkAction_;
     QAction *deleteLinkAction_;
     QAction *propertiesAction_;

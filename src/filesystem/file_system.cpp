@@ -1,6 +1,8 @@
 #include "file_system.h"
 #include "internal/file_system_impl.h"
 
+#include "block_manager.h"
+
 #include <memory>
 
 FileSystem::FileSystem(int diskCapacity) : impl_(std::make_unique<Impl>(diskCapacity))
@@ -100,4 +102,40 @@ bool FileSystem::removeFileIndex(const std::string &path)
 int FileSystem::indexedFileCount() const
 {
     return impl_->fileIndex.size();
+}
+
+int FileSystem::requiredBlocksFor(std::size_t contentBytes) const
+{
+    return static_cast<int>(
+        (contentBytes + static_cast<std::size_t>(BlockManager::BLOCK_SIZE) - 1) /
+        static_cast<std::size_t>(BlockManager::BLOCK_SIZE));
+}
+
+ErrorKind FileSystem::lastErrorKind() const
+{
+    return impl_->lastErrorKind;
+}
+
+std::string FileSystem::lastErrorText() const
+{
+    return impl_->lastErrorText;
+}
+
+void FileSystem::throwLastError() const
+{
+    switch (impl_->lastErrorKind)
+    {
+    case ErrorKind::DiskFull:
+        throw DiskFullException(impl_->lastErrorText);
+    case ErrorKind::DuplicateName:
+        throw DuplicateNameException(impl_->lastErrorText);
+    case ErrorKind::InvalidPath:
+        throw InvalidPathException(impl_->lastErrorText);
+    case ErrorKind::PermissionDenied:
+        throw PermissionDeniedException(impl_->lastErrorText);
+    case ErrorKind::None:
+        return;
+    default:
+        throw FileSystemException(impl_->lastErrorKind, impl_->lastErrorText);
+    }
 }

@@ -25,7 +25,7 @@ The application provides a Qt main window with a directory tree, file table, too
 
 ## Current Status
 
-Status is current as of 29 December 2026. The `azlan` branch contains the integrated implementation through M6.2, including Azlan's M5.2 recycle-bin UI integration (PR #18). The `main` branch contains Rehan's M5.2 recycle-bin backend and the M6.1/M6.2 UI work; the additional M5.2 UI integration is currently specific to `azlan`.
+Status is current as of 29 December 2026. `main` contains all milestones through M7.1 (PR #21 merged). M7.2 is implemented on `feature/M7.2-error-handling` and is pending its pull request.
 
 | Milestone  | Deliverable                                                                       | Status                                                                |
 | ---------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
@@ -41,7 +41,8 @@ Status is current as of 29 December 2026. The `azlan` branch contains the integr
 | M5.2       | Recycle bin backend, move-to-bin UI, listing, restore, empty-bin and block freeing | Complete in azlan; backend also in main                                |
 | M6.1       | Main window, file browser UI, context menus, dialogs, icons, status bar            | Complete in main and azlan                                             |
 | M6.2       | Properties, sorting, extension/category filtering and advanced search             | Complete in main and azlan                                             |
-| M7.1       | Save/load system: metadata, blocks, startup restore and corruption recovery                | Implemented on the M7.1 integration branch; local build/restart verification pending |
+| M7.1       | Save/load system: metadata, blocks, startup restore and corruption recovery                | Complete, merged (PR #21)                                                  |
+| M7.2       | Error handling, custom exceptions, permission simulation and boundary tests                | Complete on `feature/M7.2-error-handling`, pending PR                      |
 
 ## Architecture
 
@@ -70,7 +71,8 @@ Qt UI (src/ui)
 
 - **Core structures:** `array.h`, `linked_list.h`, `hash_map.h` with separate chaining and rehash, `stack.h`, `queue.h`, `graph.h` with adjacency lists, BFS and DFS cycle detection, `nary_tree.h`.
 - **Virtual disk:** `block_manager.h` uses 64-byte blocks. Writes reuse existing blocks when content fits, extend the contiguous run when possible, and relocate to another free run before releasing old blocks. Failed growth leaves the original file untouched.
-- **M7.1 persistence (Rehan + Azlan):** `saveMetadata()` / `loadMetadata()` serialize and rebuild directory/file metadata, timestamps, symbolic links, Recycle Bin origin maps and block references in a versioned `IFSMETA1` binary file. `saveDiskContents()` / `loadDiskContents()` persist the virtual disk's 64-byte blocks in a versioned `IFSBLOCK` snapshot. `saveState()` writes the block snapshot then metadata; `loadState()` reconstructs metadata first, validates the block snapshot against it, and swaps the restored filesystem into place only after the full state loads. Both files use CRC32 and `.bak` recovery. The GUI loads on startup and saves on close.
+- **M7.1 persistence (Rehan + Azlan):** `saveMetadata()` / `loadMetadata()` serialize and rebuild directory/file metadata, timestamps, read-only flags, symbolic links, Recycle Bin origin maps and block references in a versioned `IFSMETA1` binary file (version 2 loads version 1 saves with flags defaulting to false). `saveDiskContents()` / `loadDiskContents()` persist the virtual disk's 64-byte blocks in a versioned `IFSBLOCK` snapshot. `saveState()` writes the block snapshot then metadata; `loadState()` reconstructs metadata first, validates the block snapshot against it, and swaps the restored filesystem into place only after the full state loads. Both files use CRC32 and `.bak` recovery. The GUI loads on startup and saves on close.
+- **M7.2 error handling (Rehan + Azlan):** `file_system_errors.h` defines `ErrorKind` and `FileSystemException` derived from `std::runtime_error` (`DiskFullException`, `DuplicateNameException`, `InvalidPathException`, `PermissionDeniedException`). `FileSystem` records `lastErrorKind()` / `lastErrorText()` and converts failures into typed exceptions through `throwLastError()`. `setReadOnly()` / `isReadOnly()` simulate permissions on files and directories; read-only entries reject writes, renames, moves and deletes while reads remain allowed. `input_validation.cpp` shares name and path checks across dialogs, `DuplicateNameDialog` proposes a unique name, `ErrorReporter` maps exception kinds to `QMessageBox` messages, and `MainWindow::runCommand()` catches exceptions so history stays consistent.
 - **Indexing and paths:** `file_index.h` maps canonical paths to `FileNode*` using `HashMap`. `path_resolver.h` handles absolute and relative paths, `.`, `..`, repeated slashes and an optional `Root` prefix.
 - **FileSystem API:** create, delete, rename, copy and move for files and directories; directory listing; BFS search by name and extension; recursive listing; block-backed `readFileContent` and `writeFileContent`; symbolic links; recycle bin.
 - **Command pattern:** `command.h` declares `execute()` and `undo()`. `CommandHistory` manages undo/redo stacks. Five file commands are implemented and tested; `MainWindow` wires them to toolbar actions and Ctrl+Z / Ctrl+Y shortcuts.
@@ -104,13 +106,13 @@ The application opens the `IntelliFS` main window. The default file path is `/Ro
 
 ## Testing
 
-CMake builds two static libraries (`intellifs_filesystem` and `intellifs_commands`), the GUI target and 27 test executables. Run the full suite with:
+CMake builds two static libraries (`intellifs_filesystem` and `intellifs_commands`), the GUI target and 28 test executables. Run the full suite with:
 
 ```bash
 ctest --test-dir build --output-on-failure
 ```
 
-The `disk_content_persistence` test covers block snapshots; `filesystem_persistence` covers complete restart recovery for folders, files, links, recycle-bin state, corrupt-save backups and capacity mismatches.
+The `disk_content_persistence` test covers block snapshots; `filesystem_persistence` covers complete restart recovery for folders, files, links, recycle-bin state, corrupt-save backups and capacity mismatches. The `error_handling` test covers full-disk allocation, duplicate names, invalid paths, permission denial and persistence, exception types, and copy/index consistency after a rejected operation.
 
 To run one test directly:
 
@@ -128,6 +130,12 @@ Each test program has its own `main()` and uses `assert`. A passing test exits w
 - Tests: `ctest --test-dir build` passed 25/25.
 - Offscreen launch: `timeout 3s env QT_QPA_PLATFORM=offscreen ./build/IntelliFS` ran until timeout (exit 124).
 - Focused offscreen checks passed for: all 17 icon roles and 11 toolbar action icons being non-null, decoration roles on both models, `CreateEntryDialog`, `RenameEntryDialog` and `DeleteConfirmDialog` validation, context menu contents on file rows, link rows, empty table area and directory tree rows, status bar disk/entry/sort labels matching `FileSystem`, sorting with decoration icons, and editor open/save plus syntax highlighting for `.cpp` and `.py`.
+
+### M7.2 verification
+
+- Build: `cmake --build build` succeeded.
+- Tests: `ctest --test-dir build --output-on-failure` passed 28/28, including `error_handling`.
+- Focused offscreen checks passed for: typed exception throwing (`DiskFullException`, `DuplicateNameException`, `InvalidPathException`, `PermissionDeniedException`), read-only enforcement and persistence round-trip, legacy version-1 metadata load, `input_validation` helpers, `DuplicateNameDialog` suggestion and validation, `ErrorReporter` messages, and no duplicate Recycle Bin controls in the central area.
 
 ## Project Structure
 
@@ -154,3 +162,4 @@ build/           generated CMake output, ignored by Git
 - Directory rename, move and copy are blocked when the subtree contains symbolic links. Deleting such a directory is supported and cleans up its link graph edges.
 - Icon roles use the closest `QStyle::standardIcon` pixmap available in the active Qt style; a few roles such as Rename and Copy reuse general-purpose icons.
 - Syntax highlighting is keyword, string, number and comment based; unrecognised extensions open as Plain Text.
+- Read-only flags apply to files and directories, not symbolic links. Existing version-1 save files load without read-only flags.

@@ -1,4 +1,5 @@
 #include "entry_dialogs.h"
+#include "input_validation.h"
 
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -92,48 +93,13 @@ QString CreateEntryDialog::extension() const
 
 void CreateEntryDialog::validate()
 {
-    QString error;
+    QString error = input_validation::validatePath(parentPath());
 
-    if (parentPath().isEmpty())
+    if (error.isEmpty())
     {
-        error = QObject::tr("Enter a parent directory path.");
-    }
-    else
-    {
-        const QString value = name();
-
-        if (value.isEmpty() || value == QStringLiteral(".") || value == QStringLiteral("..") ||
-            value.contains('/'))
-        {
-            error = QObject::tr("Enter a name without slashes.");
-        }
-        else if (kind() == Kind::File)
-        {
-            const int dot = value.lastIndexOf('.');
-            const bool hasBase = dot > 0 && dot + 1 < value.size();
-            bool validExtension = hasBase;
-
-            if (hasBase)
-            {
-                const QString extension = value.mid(dot + 1);
-
-                for (QChar character : extension)
-                {
-                    if (!character.isLetterOrNumber() && character != '_' &&
-                        character != '+' && character != '-')
-                    {
-                        validExtension = false;
-                        break;
-                    }
-                }
-            }
-
-            if (!validExtension)
-            {
-                error = QObject::tr(
-                    "Enter a file name with an extension, for example main.cpp or notes.txt.");
-            }
-        }
+        error = kind() == Kind::File
+                    ? input_validation::validateFileName(name())
+                    : input_validation::validateDirectoryName(name());
     }
 
     errorLabel_->setText(error);
@@ -189,20 +155,8 @@ QString RenameEntryDialog::extension() const
 
 void RenameEntryDialog::validate()
 {
-    QString error;
-    const QString base = baseName();
-    const QString extensionValue = extension();
-
-    if (base.isEmpty() || base == QStringLiteral(".") || base == QStringLiteral("..") ||
-        base.contains('/'))
-    {
-        error = QObject::tr("Enter a valid name without slashes.");
-    }
-    else if (extensionValue.size() < 2 || !extensionValue.startsWith('.') ||
-             extensionValue.contains('/') || extensionValue.contains(' '))
-    {
-        error = QObject::tr("Enter an extension starting with a dot, for example .txt.");
-    }
+    const QString error = input_validation::validateFileName(
+        baseName() + extension());
 
     errorLabel_->setText(error);
     errorLabel_->setVisible(!error.isEmpty());
