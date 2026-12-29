@@ -41,20 +41,21 @@ public:
     QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
 
 private:
-    struct RowRef
+    struct RowEntry
     {
-        bool isLink;
-        int index;
+        bool isLink = false;
+        QString name;
+        QString type;
+        int size = 0;
+        int blockCount = 0;
+        std::string targetPath;
     };
 
     Directory *directory_;
-    std::vector<RowRef> rows_;
+    std::vector<RowEntry> rows_;
     int sortColumn_;
     Qt::SortOrder sortOrder_;
 
-    int fileCount() const;
-    int linkCount() const;
     void rebuildRows();
     void sortRows();
-    QString displayText(const RowRef &row, int column) const;
 };

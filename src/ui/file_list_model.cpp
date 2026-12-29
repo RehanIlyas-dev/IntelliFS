@@ -18,20 +18,6 @@ FileListModel::FileListModel(QObject *parent)
 {
 }
 
-int FileListModel::fileCount() const
-{
-    return directory_ != nullptr && directory_->files != nullptr
-               ? directory_->files->size()
-               : 0;
-}
-
-int FileListModel::linkCount() const
-{
-    return directory_ != nullptr && directory_->symbolicLinks != nullptr
-               ? directory_->symbolicLinks->size()
-               : 0;
-}
-
 void FileListModel::setDirectory(Directory *directory)
 {
     beginResetModel();
@@ -71,14 +57,40 @@ void FileListModel::rebuildRows()
         return;
     }
 
-    for (int i = 0; i < fileCount(); i++)
+    const int expectedFiles = directory_->files != nullptr ? directory_->files->size() : 0;
+    const int expectedLinks = directory_->symbolicLinks != nullptr ? directory_->symbolicLinks->size() : 0;
+    rows_.reserve(static_cast<std::size_t>(expectedFiles + expectedLinks));
+
+    // Populate cached row snapshots in O(F + L) so sorting and painting are O(F log F) / O(1).
+    if (directory_->files != nullptr)
     {
-        rows_.push_back({false, i});
+        directory_->files->forEach(
+            [this](const FileNode &file)
+            {
+                RowEntry entry;
+                entry.isLink = false;
+                entry.name = QString::fromStdString(file.name + file.extension);
+                entry.type = QString::fromStdString(file.extension);
+                entry.size = file.size;
+                entry.blockCount = file.blockCount;
+                rows_.push_back(std::move(entry));
+            });
     }
 
-    for (int i = 0; i < linkCount(); i++)
+    if (directory_->symbolicLinks != nullptr)
     {
-        rows_.push_back({true, i});
+        directory_->symbolicLinks->forEach(
+            [this](const SymbolicLink &link)
+            {
+                RowEntry entry;
+                entry.isLink = true;
+                entry.name = QString::fromStdString(link.name);
+                entry.type = QStringLiteral("Link");
+                entry.size = 0;
+                entry.blockCount = 0;
+                entry.targetPath = link.targetPath;
+                rows_.push_back(std::move(entry));
+            });
     }
 
     if (sortColumn_ >= 0 && sortColumn_ < ColumnCount)
@@ -89,72 +101,31 @@ void FileListModel::rebuildRows()
 
 void FileListModel::sortRows()
 {
-    std::stable_sort(rows_.begin(), rows_.end(), [&](const RowRef &a, const RowRef &b)
-                     {
-                         int comparison = 0;
-
-                         if (sortColumn_ == SizeColumn || sortColumn_ == BlocksColumn)
-                         {
-                             const int valueA = a.isLink
-                                 ? 0
-                                 : (sortColumn_ == SizeColumn
-                                        ? directory_->files->get(a.index).size
-                                        : directory_->files->get(a.index).blockCount);
-                             const int valueB = b.isLink
-                                 ? 0
-                                 : (sortColumn_ == SizeColumn
-                                        ? directory_->files->get(b.index).size
-                                        : directory_->files->get(b.index).blockCount);
-
-                             comparison = (valueA > valueB) - (valueA < valueB);
-                         }
-                         else
-                         {
-                             comparison = QString::compare(
-                                 displayText(a, sortColumn_), displayText(b, sortColumn_),
-                                 Qt::CaseInsensitive);
-                         }
-
-                         return sortOrder_ == Qt::AscendingOrder ? comparison < 0 : comparison > 0; });
-}
-
-QString FileListModel::displayText(const RowRef &row, int column) const
-{
-    if (directory_ == nullptr)
-    {
-        return QString();
-    }
-
-    if (!row.isLink)
-    {
-        const FileNode &file = directory_->files->get(row.index);
-
-        if (column == NameColumn)
+    std::stable_sort(
+        rows_.begin(), rows_.end(),
+        [this](const RowEntry &a, const RowEntry &b)
         {
-            return QString::fromStdString(file.name + file.extension);
-        }
+            int comparison = 0;
 
-        if (column == TypeColumn)
-        {
-            return QString::fromStdString(file.extension);
-        }
+            if (sortColumn_ == SizeColumn)
+            {
+                comparison = (a.size > b.size) - (a.size < b.size);
+            }
+            else if (sortColumn_ == BlocksColumn)
+            {
+                comparison = (a.blockCount > b.blockCount) - (a.blockCount < b.blockCount);
+            }
+            else if (sortColumn_ == TypeColumn)
+            {
+                comparison = QString::compare(a.type, b.type, Qt::CaseInsensitive);
+            }
+            else
+            {
+                comparison = QString::compare(a.name, b.name, Qt::CaseInsensitive);
+            }
 
-        return QString();
-    }
-
-    const SymbolicLink &link = directory_->symbolicLinks->get(row.index);
-
-    if (column == NameColumn)
-    {
-        return QString::fromStdString(link.name);
-    }
-
-    if (column == TypeColumn)
-    {
-        return QStringLiteral("Link");
-    }
-
-    return QString();
+            return sortOrder_ == Qt::AscendingOrder ? comparison < 0 : comparison > 0;
+        });
 }
 
 void FileListModel::sort(int column, Qt::SortOrder order)
@@ -179,16 +150,13 @@ QString FileListModel::entryNameForRow(int row) const
         return QString();
     }
 
-    const RowRef &ref = rows_[row];
-
-    return ref.isLink
-               ? QString::fromStdString(directory_->symbolicLinks->get(ref.index).name)
-               : displayText(ref, NameColumn);
+    return rows_[static_cast<std::size_t>(row)].name;
 }
 
 bool FileListModel::isSymbolicLinkRow(int row) const
 {
-    return row >= 0 && row < static_cast<int>(rows_.size()) && rows_[row].isLink;
+    return row >= 0 && row < static_cast<int>(rows_.size()) &&
+           rows_[static_cast<std::size_t>(row)].isLink;
 }
 
 std::string FileListModel::targetPathForRow(int row) const
@@ -198,7 +166,7 @@ std::string FileListModel::targetPathForRow(int row) const
         return "";
     }
 
-    return directory_->symbolicLinks->get(rows_[row].index).targetPath;
+    return rows_[static_cast<std::size_t>(row)].targetPath;
 }
 
 int FileListModel::rowCount(const QModelIndex &parent) const
@@ -225,17 +193,17 @@ QVariant FileListModel::data(const QModelIndex &index, int role) const
         return QVariant();
     }
 
-    const RowRef &ref = rows_[index.row()];
+    const RowEntry &entry = rows_[static_cast<std::size_t>(index.row())];
     const int column = index.column();
 
     if (role == Qt::DecorationRole && column == NameColumn)
     {
-        return style_icons::icon(ref.isLink ? style_icons::Role::Link : style_icons::Role::File);
+        return style_icons::icon(entry.isLink ? style_icons::Role::Link : style_icons::Role::File);
     }
 
-    if (role == Qt::ToolTipRole && ref.isLink && column == NameColumn)
+    if (role == Qt::ToolTipRole && entry.isLink && column == NameColumn)
     {
-        return QString::fromStdString(directory_->symbolicLinks->get(ref.index).targetPath);
+        return QString::fromStdString(entry.targetPath);
     }
 
     if (role != Qt::DisplayRole)
@@ -243,28 +211,31 @@ QVariant FileListModel::data(const QModelIndex &index, int role) const
         return QVariant();
     }
 
-    if (!ref.isLink)
+    if (!entry.isLink)
     {
-        const FileNode &file = directory_->files->get(ref.index);
-
         switch (column)
         {
         case NameColumn:
-            return displayText(ref, NameColumn);
+            return entry.name;
         case TypeColumn:
-            return displayText(ref, TypeColumn);
+            return entry.type;
         case SizeColumn:
-            return file.size;
+            return entry.size;
         case BlocksColumn:
-            return file.blockCount;
+            return entry.blockCount;
         default:
             return QVariant();
         }
     }
 
-    if (column == NameColumn || column == TypeColumn)
+    if (column == NameColumn)
     {
-        return displayText(ref, column);
+        return entry.name;
+    }
+
+    if (column == TypeColumn)
+    {
+        return entry.type;
     }
 
     return QVariant();

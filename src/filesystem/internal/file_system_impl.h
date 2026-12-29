@@ -497,41 +497,39 @@ public:
 
         const std::string directoryPath = getDirectoryPath(directory);
 
-        // Remove file index entries and release their blocks.
+        // Remove file index entries and release their blocks in O(F).
         if (directory->files != nullptr)
         {
-            for (int i = 0; i < directory->files->size(); i++)
-            {
-                FileNode &file = directory->files->get(i);
+            directory->files->forEach(
+                [&](FileNode &file)
+                {
+                    const std::string filePath = directoryPath + "/" + file.name + file.extension;
 
-                const std::string filePath = directoryPath + "/" + file.name + file.extension;
+                    fileIndex.remove(filePath);
 
-                fileIndex.remove(filePath);
-
-                blockManager.releaseBlocks(file.firstBlock, file.blockCount);
-            }
+                    blockManager.releaseBlocks(file.firstBlock, file.blockCount);
+                });
         }
 
-        // Remove symbolic-link graph edges and mappings.
+        // Remove symbolic-link graph edges and mappings in O(L).
         if (directory->symbolicLinks != nullptr)
         {
-            for (int i = 0; i < directory->symbolicLinks->size(); i++)
-            {
-                const SymbolicLink &link = directory->symbolicLinks->get(i);
-
-                const std::string linkPath = directoryPath + "/" + link.name;
-
-                int *sourceVertex = pathVertices.find(linkPath);
-
-                int *targetVertex = pathVertices.find(link.targetPath);
-
-                if (sourceVertex != nullptr && targetVertex != nullptr && symbolicLinkGraph.hasEdge(*sourceVertex, *targetVertex))
+            directory->symbolicLinks->forEach(
+                [&](const SymbolicLink &link)
                 {
-                    symbolicLinkGraph.removeEdge(*sourceVertex, *targetVertex);
-                }
+                    const std::string linkPath = directoryPath + "/" + link.name;
 
-                symbolicLinkTargets.remove(linkPath);
-            }
+                    int *sourceVertex = pathVertices.find(linkPath);
+
+                    int *targetVertex = pathVertices.find(link.targetPath);
+
+                    if (sourceVertex != nullptr && targetVertex != nullptr && symbolicLinkGraph.hasEdge(*sourceVertex, *targetVertex))
+                    {
+                        symbolicLinkGraph.removeEdge(*sourceVertex, *targetVertex);
+                    }
+
+                    symbolicLinkTargets.remove(linkPath);
+                });
         }
     }
 

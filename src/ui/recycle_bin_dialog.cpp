@@ -80,7 +80,9 @@ void RecycleBinDialog::refreshEntries()
         tr("%1 file(s) in the Recycle Bin. Empty directories are preserved too. Stored files keep their disk blocks until restored or permanently deleted.")
             .arg(count));
     // Empty may still be useful when restores have left empty folder nodes.
-    emptyButton_->setEnabled(root != nullptr && root->firstChild != nullptr);
+    emptyButton_->setEnabled(
+        root != nullptr &&
+        (root->firstChild != nullptr || (root->files != nullptr && !root->files->isEmpty())));
     restoreButton_->setEnabled(false);
     entriesTree_->expandAll();
 }
@@ -96,36 +98,36 @@ void RecycleBinDialog::appendDirectory(const Directory *directory,
 
     if (directory->files != nullptr)
     {
-        for (int i = 0; i < directory->files->size(); ++i)
-        {
-            const FileNode &file = directory->files->get(i);
-            const QString fileName =
-                QString::fromStdString(file.name + file.extension);
-            const QString binPath = binDirectoryPath + "/" + fileName;
-            const QString originalPath =
-                binPath.mid(QStringLiteral("/RecycleBin").size());
-            const QString fileType = file.extension.empty()
-                                         ? tr("(none)")
-                                         : QString::fromStdString(file.extension);
-
-            auto *item = new QTreeWidgetItem(
-                QStringList{fileName,
-                            originalPath,
-                            fileType,
-                            QString::number(file.size),
-                            QString::number(file.blockCount)});
-            item->setIcon(0, style_icons::icon(style_icons::Role::File));
-            item->setData(0, Qt::UserRole, binPath);
-
-            if (parentItem != nullptr)
+        directory->files->forEach(
+            [&](const FileNode &file)
             {
-                parentItem->addChild(item);
-            }
-            else
-            {
-                entriesTree_->addTopLevelItem(item);
-            }
-        }
+                const QString fileName =
+                    QString::fromStdString(file.name + file.extension);
+                const QString binPath = binDirectoryPath + "/" + fileName;
+                const QString originalPath =
+                    binPath.mid(QStringLiteral("/RecycleBin").size());
+                const QString fileType = file.extension.empty()
+                                             ? tr("(none)")
+                                             : QString::fromStdString(file.extension);
+
+                auto *item = new QTreeWidgetItem(
+                    QStringList{fileName,
+                                originalPath,
+                                fileType,
+                                QString::number(file.size),
+                                QString::number(file.blockCount)});
+                item->setIcon(0, style_icons::icon(style_icons::Role::File));
+                item->setData(0, Qt::UserRole, binPath);
+
+                if (parentItem != nullptr)
+                {
+                    parentItem->addChild(item);
+                }
+                else
+                {
+                    entriesTree_->addTopLevelItem(item);
+                }
+            });
     }
 
     for (Directory *child = directory->firstChild;
@@ -183,10 +185,12 @@ void RecycleBinDialog::restoreSelected()
     }
     else
     {
-        QMessageBox::warning(
-            this,
-            tr("Restore Failed"),
-            tr("The item could not be restored. Its original location may be occupied or its parent directory may be unavailable."));
+        const std::string detail = fileSystem_.lastErrorText();
+        const QString message =
+            detail.empty()
+                ? tr("The item could not be restored. Its original location may be occupied or its parent directory may be unavailable.")
+                : QString::fromUtf8(detail);
+        QMessageBox::warning(this, tr("Restore Failed"), message);
     }
 }
 

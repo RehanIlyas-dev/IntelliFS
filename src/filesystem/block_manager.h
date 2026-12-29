@@ -3,6 +3,7 @@
 #include "../core/array.h"
 #include "block.h"
 
+#include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -13,6 +14,39 @@ class BlockManager
 private:
     Array<Block> blocks;
     int totalBlocks;
+
+    // Validate that firstBlock points to an aligned block inside this manager in O(1).
+    int validatedStartIndex(const Block *firstBlock, int blockCount) const
+    {
+        if (firstBlock == nullptr || blockCount <= 0 || totalBlocks <= 0)
+        {
+            return -1;
+        }
+
+        const Block *base = &blocks.get(0);
+        const std::uintptr_t baseAddr = reinterpret_cast<std::uintptr_t>(base);
+        const std::uintptr_t targetAddr = reinterpret_cast<std::uintptr_t>(firstBlock);
+        const std::uintptr_t span = static_cast<std::uintptr_t>(totalBlocks) * sizeof(Block);
+
+        if (targetAddr < baseAddr || targetAddr >= baseAddr + span)
+        {
+            return -1;
+        }
+
+        const std::uintptr_t offset = targetAddr - baseAddr;
+        if (offset % sizeof(Block) != 0)
+        {
+            return -1;
+        }
+
+        const int start = static_cast<int>(offset / sizeof(Block));
+        if (blockCount > totalBlocks - start)
+        {
+            return -1;
+        }
+
+        return start;
+    }
 
 public:
     static const int BLOCK_SIZE = 64;
@@ -71,7 +105,7 @@ public:
         int requiredBlocks =
             (static_cast<int>(content.length()) + BLOCK_SIZE - 1) / BLOCK_SIZE;
 
-        if (requiredBlocks > freeBlockCount())
+        if (requiredBlocks > totalBlocks)
         {
             return false;
         }
@@ -126,24 +160,9 @@ public:
     // Release all blocks used by a file
     void releaseBlocks(Block *firstBlock, int blockCount)
     {
-        if (firstBlock == nullptr || blockCount <= 0)
-        {
-            return;
-        }
+        const int start = validatedStartIndex(firstBlock, blockCount);
 
-        int start = -1;
-
-        // Verify that the pointer belongs to this BlockManager
-        for (int i = 0; i < totalBlocks; i++)
-        {
-            if (&blocks.get(i) == firstBlock)
-            {
-                start = i;
-                break;
-            }
-        }
-
-        if (start == -1 || blockCount > totalBlocks - start)
+        if (start == -1)
         {
             return;
         }
@@ -179,28 +198,15 @@ public:
             return blockCount == 0;
         }
 
-        if (blockCount <= 0)
-        {
-            return false;
-        }
+        const int start = validatedStartIndex(firstBlock, blockCount);
 
-        int start = -1;
-
-        for (int i = 0; i < totalBlocks; i++)
-        {
-            if (&blocks.get(i) == firstBlock)
-            {
-                start = i;
-                break;
-            }
-        }
-
-        if (start == -1 || start + blockCount > totalBlocks)
+        if (start == -1)
         {
             return false;
         }
 
         std::string reconstructed;
+        reconstructed.reserve(static_cast<std::size_t>(blockCount) * BLOCK_SIZE);
 
         for (int i = 0; i < blockCount; i++)
         {
@@ -235,18 +241,9 @@ public:
             return allocateBlocks(content, firstBlock, blockCount);
         }
 
-        int start = -1;
+        const int start = validatedStartIndex(firstBlock, blockCount);
 
-        for (int i = 0; i < totalBlocks; i++)
-        {
-            if (&blocks.get(i) == firstBlock)
-            {
-                start = i;
-                break;
-            }
-        }
-
-        if (start == -1 || start + blockCount > totalBlocks)
+        if (start == -1)
         {
             return false;
         }
