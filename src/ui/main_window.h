@@ -79,6 +79,7 @@ private:
     void runCommand(std::shared_ptr<Command> command,
                     const QString &successMessage,
                     const QString &failureMessage = QString());
+    QString failureText(const QString &fallback) const;
     QStringList entryNamesIn(const std::string &directoryPath) const;
     QString validateTransfer(const std::string &source,
                              const std::string &destinationDirectory,

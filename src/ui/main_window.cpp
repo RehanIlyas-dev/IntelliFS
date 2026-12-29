@@ -591,14 +591,16 @@ void MainWindow::applySort()
     if (isSearchMode())
     {
         searchModel_->sort(sortColumn_, sortOrder_);
+        proxyModel_->setSortCaseSensitivity(Qt::CaseInsensitive);
+        proxyModel_->sort(sortColumn_, sortOrder_);
     }
     else
     {
+        // FileListModel::sort() treats symbolic links as size 0; keep its order.
         fileModel_->sort(sortColumn_, sortOrder_);
+        proxyModel_->sort(-1, Qt::AscendingOrder);
     }
 
-    proxyModel_->setSortCaseSensitivity(Qt::CaseInsensitive);
-    proxyModel_->sort(sortColumn_, sortOrder_);
     updateStatusBar();
 }
 
@@ -873,6 +875,12 @@ void MainWindow::runCommand(std::shared_ptr<Command> command,
     }
 
     finishOperation(executed, successMessage, failureMessage);
+}
+
+QString MainWindow::failureText(const QString &fallback) const
+{
+    const std::string detail = fileSystem_.lastErrorText();
+    return detail.empty() ? fallback : QString::fromUtf8(detail);
 }
 
 QStringList MainWindow::entryNamesIn(const std::string &directoryPath) const
@@ -1423,10 +1431,13 @@ void MainWindow::createDirectory()
         }
     }
 
+    const QString directoryFailure = failureText(
+        tr("Could not create directory. The name may already be used."));
+
     finishOperation(
         created != nullptr,
         tr("Directory created. Directory operations are not part of command undo history yet."),
-        tr("Could not create directory. The name may already be used."));
+        directoryFailure);
 }
 
 void MainWindow::createFile()
@@ -1711,11 +1722,14 @@ void MainWindow::moveSelectedToRecycleBin()
     }
 
     const bool moved = fileSystem_.moveToRecycleBin(filePath);
+    const QString failure = failureText(
+        tr("Could not move this entry to the Recycle Bin. It may no longer exist or may be a symbolic link."));
+
     finishOperation(
         moved,
         tr("'%1' was moved to the Recycle Bin. You can restore it from the Recycle Bin window.")
             .arg(selectedEntryName_),
-        tr("Could not move this entry to the Recycle Bin. It may no longer exist or may be a symbolic link."));
+        failure);
 }
 
 void MainWindow::moveCurrentDirectoryToRecycleBin()
@@ -1752,10 +1766,13 @@ void MainWindow::moveCurrentDirectoryToRecycleBin()
         setCurrentDirectory(parentPath);
     }
 
+    const QString failure = failureText(
+        tr("Could not move this directory. The Root directory and directories containing symbolic links cannot be moved."));
+
     finishOperation(
         moved,
         tr("Directory moved to the Recycle Bin."),
-        tr("Could not move this directory. The Root directory and directories containing symbolic links cannot be moved."));
+        failure);
 }
 
 void MainWindow::openRecycleBin()
