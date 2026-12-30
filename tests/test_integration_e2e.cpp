@@ -25,12 +25,14 @@ namespace
 
 int main()
 {
-    const std::string meta = "/tmp/opencode/m81_e2e_meta.bin";
-    const std::string blocks = "/tmp/opencode/m81_e2e_blocks.bin";
-    std::filesystem::remove(meta);
-    std::filesystem::remove(blocks);
-    std::filesystem::remove(meta + ".bak");
-    std::filesystem::remove(blocks + ".bak");
+    const std::filesystem::path testDirectory =
+        std::filesystem::temp_directory_path() / "intellifs_m81_e2e_test";
+    std::error_code setupError;
+    std::filesystem::remove_all(testDirectory, setupError);
+    std::filesystem::create_directories(testDirectory);
+
+    const std::string meta = (testDirectory / "m81_e2e_meta.bin").string();
+    const std::string blocks = (testDirectory / "m81_e2e_blocks.bin").string();
 
     FileSystem fs(32);
     CommandHistory history;
@@ -142,10 +144,8 @@ int main()
         assert(restored.searchByName("main").size() == 1);
     }
 
-    std::filesystem::remove(meta);
-    std::filesystem::remove(blocks);
-    std::filesystem::remove(meta + ".bak");
-    std::filesystem::remove(blocks + ".bak");
+    std::error_code cleanupError;
+    std::filesystem::remove_all(testDirectory, cleanupError);
 
     std::cout << "M8.1 backend E2E checks OK\n";
     return 0;
