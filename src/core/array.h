@@ -82,6 +82,36 @@ public:
         return *this;
     }
 
+    // Move constructor
+    Array(Array &&other) noexcept
+        : data(other.data),
+          currentSize(other.currentSize),
+          capacity(other.capacity)
+    {
+        other.data = nullptr;
+        other.currentSize = 0;
+        other.capacity = 0;
+    }
+
+    // Move assignment
+    Array &operator=(Array &&other) noexcept
+    {
+        if (this != &other)
+        {
+            delete[] data;
+
+            data = other.data;
+            currentSize = other.currentSize;
+            capacity = other.capacity;
+
+            other.data = nullptr;
+            other.currentSize = 0;
+            other.capacity = 0;
+        }
+
+        return *this;
+    }
+
     void insert(const T &value)
     {
         if (currentSize == capacity)

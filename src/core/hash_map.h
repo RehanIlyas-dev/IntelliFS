@@ -8,6 +8,7 @@
 #include <functional>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 template <typename Key, typename Value, typename Hasher = std::hash<Key>>
 class HashMap
@@ -57,7 +58,7 @@ private:
                 });
         }
 
-        buckets = newBuckets;
+        buckets = std::move(newBuckets);
     }
 
 public:

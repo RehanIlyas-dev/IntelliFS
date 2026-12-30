@@ -25,7 +25,7 @@ The application provides a Qt main window with a directory tree, file table, too
 
 ## Current Status
 
-Status is current as of 29 December 2026. `main` contains all milestones through M7.1 (PR #21 merged). M7.2 is implemented on `feature/M7.2-error-handling` and is pending its pull request.
+Status is current as of 29 December 2026. `main` contains all milestones through M7.2 (PR #22 merged). M8.1 is on `feature/M8.1-integration-testing` (PR #23 open). M8.2 is implemented on `feature/M8.2-performance-optimization` (stacked on M8.1).
 
 | Milestone  | Deliverable                                                                       | Status                                                                |
 | ---------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
@@ -42,7 +42,9 @@ Status is current as of 29 December 2026. `main` contains all milestones through
 | M6.1       | Main window, file browser UI, context menus, dialogs, icons, status bar            | Complete in main and azlan                                             |
 | M6.2       | Properties, sorting, extension/category filtering and advanced search             | Complete in main and azlan                                             |
 | M7.1       | Save/load system: metadata, blocks, startup restore and corruption recovery                | Complete, merged (PR #21)                                                  |
-| M7.2       | Error handling, custom exceptions, permission simulation and boundary tests                | Complete on `feature/M7.2-error-handling`, pending PR                      |
+| M7.2       | Error handling, custom exceptions, permission simulation and boundary tests                | Complete, merged (PR #22)                                                  |
+| M8.1       | Integration testing (backend E2E, offscreen Qt UI harness), code review and bug fixes      | Complete on `feature/M8.1-integration-testing`, PR #23 open                |
+| M8.2       | Performance & optimization (Big-O, allocations, UI caching, ASan/LSan checks)              | Complete on `feature/M8.2-performance-optimization`, pending PR            |
 
 ## Architecture
 
@@ -106,7 +108,7 @@ The application opens the `IntelliFS` main window. The default file path is `/Ro
 
 ## Testing
 
-CMake builds two static libraries (`intellifs_filesystem` and `intellifs_commands`), the GUI target and 28 test executables. Run the full suite with:
+CMake builds three static libraries (`intellifs_filesystem`, `intellifs_commands`, and `intellifs_ui`), the GUI target and 30 test executables. Run the full suite with:
 
 ```bash
 ctest --test-dir build --output-on-failure
@@ -136,6 +138,28 @@ Each test program has its own `main()` and uses `assert`. A passing test exits w
 - Build: `cmake --build build` succeeded.
 - Tests: `ctest --test-dir build --output-on-failure` passed 28/28, including `error_handling`.
 - Focused offscreen checks passed for: typed exception throwing (`DiskFullException`, `DuplicateNameException`, `InvalidPathException`, `PermissionDeniedException`), read-only enforcement and persistence round-trip, legacy version-1 metadata load, `input_validation` helpers, `DuplicateNameDialog` suggestion and validation, `ErrorReporter` messages, and no duplicate Recycle Bin controls in the central area.
+
+### M8.1 verification
+
+- Build: `cmake --build /home/rehan/Projects/IntelliFS/build` succeeded.
+- Tests: `ctest --test-dir /home/rehan/Projects/IntelliFS/build --output-on-failure` passed **30/30** in `0.71 sec`.
+- New tests:
+  - `integration_e2e` (`tests/test_integration_e2e.cpp`): end-to-end workflow across `FileSystem`, commands, `CommandHistory`, search, symbolic links, Recycle Bin, read-only typed errors, and `saveState()` / `loadState()` round-trip in isolated `/tmp/opencode` paths.
+  - `ui_integration` (`tests/test_ui_integration.cpp`, `QT_QPA_PLATFORM=offscreen`): drives `MainWindow` through directory selection, size sorting with symlink ordering, extension/category filters, search/clear, Properties dialog, context menu, Move to Bin, Recycle Bin dialog, and Open Editor.
+- Fixes & review:
+  - `MainWindow::applySort()` now clears proxy sorting in directory mode so `FileListModel::sort()` preserves symbolic link ordering (size 0).
+  - `MainWindow::failureText()` surfaces `fileSystem_.lastErrorText()` for directory creation and Recycle Bin moves.
+  - Code review checklist and non-blocking findings recorded in `docs/CODE_REVIEW.md`.
+
+### M8.2 verification
+
+- Build: `cmake --build /home/rehan/Projects/IntelliFS/build` succeeded.
+- Tests: `ctest --test-dir /home/rehan/Projects/IntelliFS/build --output-on-failure` passed **30/30** in `0.62 sec` (down from `0.71 sec`).
+- Benchmark (`tests/benchmark_performance.cpp`, `-O2` driver vs. default `libintellifs_filesystem.a`):
+  - `BlockManager alloc/read/write/release` (1,000 ops, 4,096 blocks): `6.40 ms` → `1.00 ms` (**6.4× faster**).
+  - `HashMap insert` (5,000 keys, with rehash): `9.40 ms` → `8.81 ms` (`Array`/`LinkedList` move semantics).
+- Sanitizers (replacing `valgrind`, which is not installed): `g++ -fsanitize=address,undefined` build of `test_integration_e2e` exited `0` (`M8.1 backend E2E checks OK`) with zero leaks or UB reported.
+- Complexity table, before/after timings, and UI/backend optimization notes are recorded in `docs/COMPLEXITY_AND_PERFORMANCE.md`.
 
 ## Project Structure
 
