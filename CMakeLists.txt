@@ -10,7 +10,7 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets)
+find_package(Qt6 REQUIRED COMPONENTS Widgets Test)
 
 add_library(intellifs_filesystem STATIC
   src/filesystem/file_system.cpp
@@ -36,8 +36,7 @@ target_link_libraries(intellifs_commands
   PUBLIC intellifs_filesystem
 )
 
-add_executable(IntelliFS
-  src/main.cpp
+add_library(intellifs_ui STATIC
   src/ui/directory_tree_model.h
   src/ui/directory_tree_model.cpp
   src/ui/file_list_model.h
@@ -72,8 +71,14 @@ add_executable(IntelliFS
   src/ui/style_icons.cpp
 )
 
+target_link_libraries(intellifs_ui
+  PUBLIC Qt6::Widgets intellifs_filesystem intellifs_commands
+)
+
+add_executable(IntelliFS src/main.cpp)
+
 target_link_libraries(IntelliFS
-  PRIVATE Qt6::Widgets intellifs_filesystem intellifs_commands
+  PRIVATE intellifs_ui
 )
 
 enable_testing()
@@ -190,6 +195,37 @@ add_test(
   NAME error_handling
   COMMAND test_error_handling
 )
+
+add_executable(
+  test_integration_e2e
+  tests/test_integration_e2e.cpp
+)
+
+target_link_libraries(
+  test_integration_e2e
+  PRIVATE intellifs_filesystem intellifs_commands
+)
+
+add_test(
+  NAME integration_e2e
+  COMMAND test_integration_e2e
+)
+
+add_executable(
+  test_ui_integration
+  tests/test_ui_integration.cpp
+)
+
+target_link_libraries(
+  test_ui_integration
+  PRIVATE intellifs_ui Qt6::Test
+)
+
+add_test(
+  NAME ui_integration
+  COMMAND test_ui_integration
+)
+set_tests_properties(ui_integration PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 add_executable(
   test_command_history
