@@ -6,6 +6,7 @@
 
 #include <cctype>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -40,44 +41,44 @@ namespace
             return results;
         }
 
-        Queue<Directory *> pendingDirectories;
+        Queue<std::pair<Directory *, std::string>> pendingDirectories;
         PathResolver pathResolver;
 
-        pendingDirectories.enqueue(root);
+        pendingDirectories.enqueue({root, pathResolver.canonicalPath(root)});
 
         while (!pendingDirectories.isEmpty())
         {
-            Directory *current = pendingDirectories.front();
+            const std::pair<Directory *, std::string> entry = pendingDirectories.front();
             pendingDirectories.dequeue();
 
-            const std::string directoryPath = pathResolver.canonicalPath(current);
+            Directory *current = entry.first;
+            const std::string &directoryPath = entry.second;
 
-            // Inspect the files in the current directory
+            // Inspect the files in the current directory in O(F)
             if (current->files != nullptr)
             {
-                for (int i = 0; i < current->files->size(); i++)
-                {
-                    FileNode &file = current->files->get(i);
-
-                    if (!matches(file))
+                current->files->forEach(
+                    [&](FileNode &file)
                     {
-                        continue;
-                    }
+                        if (!matches(file))
+                        {
+                            return;
+                        }
 
-                    const std::string filePath = directoryPath + "/" + file.name + file.extension;
+                        const std::string filePath = directoryPath + "/" + file.name + file.extension;
 
-                    // Do not return stale or inconsistent index entries
-                    if (fileIndex.find(filePath) == &file)
-                    {
-                        results.push_back({filePath, &file});
-                    }
-                }
+                        // Do not return stale or inconsistent index entries
+                        if (fileIndex.find(filePath) == &file)
+                        {
+                            results.push_back({filePath, &file});
+                        }
+                    });
             }
 
-            // Enqueue child directories for the next BFS levels
+            // Enqueue child directories with their prebuilt canonical path
             for (Directory *child = current->firstChild; child != nullptr; child = child->nextSibling)
             {
-                pendingDirectories.enqueue(child);
+                pendingDirectories.enqueue({child, directoryPath + "/" + child->name});
             }
         }
 
@@ -130,35 +131,31 @@ std::vector<FileSearchResult> FileSystem::listFilesRecursive(const std::string &
 
     PathResolver pathResolver;
 
-    // Recursively traverse the directory tree and collect files
-    auto collect = [&](auto &&self, Directory *current) -> void
+    // Recursively traverse the directory tree and collect files in O(D + sum(F))
+    auto collect = [&](auto &&self, Directory *current, const std::string &currentPath) -> void
     {
-        const std::string currentPath = pathResolver.canonicalPath(current);
-
         if (current->files != nullptr)
         {
-            for (int i = 0; i < current->files->size(); i++)
-            {
-                FileNode &file = current->files->get(i);
-
-                const std::string filePath = currentPath + "/" + file.name + file.extension;
-
-                if (impl_->fileIndex.find(filePath) == &file)
+            current->files->forEach(
+                [&](FileNode &file)
                 {
-                    results.push_back({filePath, &file});
-                }
-            }
+                    const std::string filePath = currentPath + "/" + file.name + file.extension;
+
+                    if (impl_->fileIndex.find(filePath) == &file)
+                    {
+                        results.push_back({filePath, &file});
+                    }
+                });
         }
 
         // Recursively visit each child directory
         for (Directory *child = current->firstChild; child != nullptr; child = child->nextSibling)
         {
-            // Recursively collect files from the child directory
-            self(self, child);
+            self(self, child, currentPath + "/" + child->name);
         }
     };
 
-    collect(collect, root);
+    collect(collect, root, pathResolver.canonicalPath(root));
 
     return results;
 }

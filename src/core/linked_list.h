@@ -70,6 +70,36 @@ public:
         return *this;
     }
 
+    // Move constructor
+    LinkedList(LinkedList &&other) noexcept
+        : head(other.head),
+          tail(other.tail),
+          count(other.count)
+    {
+        other.head = nullptr;
+        other.tail = nullptr;
+        other.count = 0;
+    }
+
+    // Move assignment
+    LinkedList &operator=(LinkedList &&other) noexcept
+    {
+        if (this != &other)
+        {
+            clear();
+
+            head = other.head;
+            tail = other.tail;
+            count = other.count;
+
+            other.head = nullptr;
+            other.tail = nullptr;
+            other.count = 0;
+        }
+
+        return *this;
+    }
+
     // Insert at the end
     void append(const T &value)
     {
@@ -279,6 +309,18 @@ public:
     }
 
     // Traverse the list without using indexed access
+    template <typename Function>
+    void forEach(Function function)
+    {
+        Node *current = head;
+
+        while (current != nullptr)
+        {
+            function(current->data);
+            current = current->next;
+        }
+    }
+
     template <typename Function>
     void forEach(Function function) const
     {

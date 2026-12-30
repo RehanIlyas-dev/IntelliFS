@@ -265,6 +265,15 @@ int main(int argc, char **argv)
     table->selectRow(cppRow);
     QApplication::processEvents();
     actionWithText(toolBar, QStringLiteral("Open Editor"))->trigger();
+    for (QWidget *top : QApplication::topLevelWidgets())
+    {
+        if (top->windowTitle().contains("Text Editor"))
+        {
+            editorWindows++;
+            top->close();
+            break;
+        }
+    }
     QApplication::processEvents();
     assert(editorWindows >= 1);
 

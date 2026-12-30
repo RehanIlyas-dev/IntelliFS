@@ -34,20 +34,21 @@ private:
 
         const LinkedList<int> &neighbours = adjacencyList.get(current);
 
-        for (int i = 0; i < neighbours.size(); i++)
-        {
-            const int next = neighbours.get(i);
+        bool found = false;
 
-            if (!visited.get(next))
+        neighbours.forEach(
+            [&](int next)
             {
-                if (hasPathDFSRecursive(next, destination, visited))
+                if (!found && !visited.get(next))
                 {
-                    return true;
+                    if (hasPathDFSRecursive(next, destination, visited))
+                    {
+                        found = true;
+                    }
                 }
-            }
-        }
+            });
 
-        return false;
+        return found;
     }
 
     // DFS cycle detection for directed graphs.
@@ -57,23 +58,35 @@ private:
 
         const LinkedList<int> &neighbours = adjacencyList.get(current);
 
-        for (int i = 0; i < neighbours.size(); i++)
-        {
-            const int next = neighbours.get(i);
+        bool foundCycle = false;
 
-            if (state.get(next) == 1)
+        neighbours.forEach(
+            [&](int next)
             {
-                return true;
-            }
-
-            // Explore vertices that have not been visited.
-            if (state.get(next) == 0)
-            {
-                if (hasDirectedCycleDFS(next, state))
+                if (foundCycle)
                 {
-                    return true;
+                    return;
                 }
-            }
+
+                if (state.get(next) == 1)
+                {
+                    foundCycle = true;
+                    return;
+                }
+
+                // Explore vertices that have not been visited.
+                if (state.get(next) == 0)
+                {
+                    if (hasDirectedCycleDFS(next, state))
+                    {
+                        foundCycle = true;
+                    }
+                }
+            });
+
+        if (foundCycle)
+        {
+            return true;
         }
 
         state.get(current) = 2;
@@ -88,24 +101,30 @@ private:
 
         const LinkedList<int> &neighbours = adjacencyList.get(current);
 
-        for (int i = 0; i < neighbours.size(); i++)
-        {
-            const int next = neighbours.get(i);
+        bool foundCycle = false;
 
-            if (!visited.get(next))
+        neighbours.forEach(
+            [&](int next)
             {
-                if (hasUndirectedCycleDFS(next, current, visited))
+                if (foundCycle)
                 {
-                    return true;
+                    return;
                 }
-            }
-            else if (next != parent)
-            {
-                return true;
-            }
-        }
 
-        return false;
+                if (!visited.get(next))
+                {
+                    if (hasUndirectedCycleDFS(next, current, visited))
+                    {
+                        foundCycle = true;
+                    }
+                }
+                else if (next != parent)
+                {
+                    foundCycle = true;
+                }
+            });
+
+        return foundCycle;
     }
 
 public:
@@ -177,15 +196,11 @@ public:
 
         const LinkedList<int> &neighbours = adjacencyList.get(source);
 
-        for (int i = 0; i < neighbours.size(); i++)
-        {
-            if (neighbours.get(i) == destination)
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return neighbours.findIf(
+                   [destination](int value)
+                   {
+                       return value == destination;
+                   }) != nullptr;
     }
 
     // Remove an edge.
@@ -196,19 +211,13 @@ public:
             return false;
         }
 
-        bool removed = false;
-
         LinkedList<int> &neighbours = adjacencyList.get(source);
 
-        for (int i = 0; i < neighbours.size(); i++)
-        {
-            if (neighbours.get(i) == destination)
+        bool removed = neighbours.removeIf(
+            [destination](int value)
             {
-                neighbours.remove(i);
-                removed = true;
-                break;
-            }
-        }
+                return value == destination;
+            });
 
         if (!removed)
         {
@@ -220,14 +229,11 @@ public:
         {
             LinkedList<int> &reverse = adjacencyList.get(destination);
 
-            for (int i = 0; i < reverse.size(); i++)
-            {
-                if (reverse.get(i) == source)
+            reverse.removeIf(
+                [source](int value)
                 {
-                    reverse.remove(i);
-                    break;
-                }
-            }
+                    return value == source;
+                });
         }
 
         return true;
@@ -258,7 +264,7 @@ public:
             return false;
         }
 
-        Array<bool> visited;
+        Array<bool> visited(vertexCount);
 
         for (int i = 0; i < vertexCount; i++)
         {
@@ -298,7 +304,7 @@ public:
         if (directed)
         {
             // 0 = unvisited, 1 = active, 2 = completed.
-            Array<int> state;
+            Array<int> state(vertexCount);
 
             for (int i = 0; i < vertexCount; i++)
             {
@@ -321,7 +327,7 @@ public:
         }
 
         // Undirected graph cycle detection.
-        Array<bool> visited;
+        Array<bool> visited(vertexCount);
 
         for (int i = 0; i < vertexCount; i++)
         {
@@ -352,10 +358,11 @@ public:
 
             const LinkedList<int> &neighbours = adjacencyList.get(i);
 
-            for (int j = 0; j < neighbours.size(); j++)
-            {
-                std::cout << neighbours.get(j) << " ";
-            }
+            neighbours.forEach(
+                [](int neighbour)
+                {
+                    std::cout << neighbour << " ";
+                });
 
             std::cout << std::endl;
         }
@@ -370,7 +377,7 @@ public:
             return;
         }
 
-        Array<bool> visited;
+        Array<bool> visited(vertexCount);
 
         for (int i = 0; i < vertexCount; i++)
         {
@@ -394,16 +401,15 @@ public:
 
             const LinkedList<int> &neighbours = adjacencyList.get(current);
 
-            for (int i = 0; i < neighbours.size(); i++)
-            {
-                int next = neighbours.get(i);
-
-                if (!visited.get(next))
+            neighbours.forEach(
+                [&](int next)
                 {
-                    visited.get(next) = true;
-                    q.enqueue(next);
-                }
-            }
+                    if (!visited.get(next))
+                    {
+                        visited.get(next) = true;
+                        q.enqueue(next);
+                    }
+                });
         }
 
         std::cout << std::endl;

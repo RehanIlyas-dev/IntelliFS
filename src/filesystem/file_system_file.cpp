@@ -49,82 +49,84 @@ bool FileSystem::renameFile(const std::string &filePath, const std::string &newN
     std::string renamedName = newName;
     std::string renamedExtension = newExtension;
 
-    for (int i = 0; i < directory->files->size(); i++)
+    FileNode *targetFile = directory->files->findIf(
+        [&](const FileNode &candidate)
+        {
+            return candidate.name + candidate.extension == oldFileName;
+        });
+
+    if (targetFile == nullptr)
     {
-        FileNode &file = directory->files->get(i);
+        return false;
+    }
 
-        if (file.name + file.extension != oldFileName)
-        {
-            continue;
-        }
+    FileNode &file = *targetFile;
 
-        if (impl_->fileIndex.find(oldCanonicalPath) != &file)
-        {
-            return false;
-        }
+    if (impl_->fileIndex.find(oldCanonicalPath) != &file)
+    {
+        return false;
+    }
 
-        if (file.readOnly)
-        {
-            return impl_->fail(ErrorKind::PermissionDenied,
-                               "File is read-only: " + oldCanonicalPath);
-        }
+    if (file.readOnly)
+    {
+        return impl_->fail(ErrorKind::PermissionDenied,
+                           "File is read-only: " + oldCanonicalPath);
+    }
 
-        if (oldCanonicalPath == newCanonicalPath)
-        {
-            return true;
-        }
-
-        // Check for an existing file with the new name
-        for (int j = 0; j < directory->files->size(); j++)
-        {
-            FileNode &otherFile = directory->files->get(j);
-
-            if (&otherFile != &file && otherFile.name == newName && otherFile.extension == newExtension)
-            {
-                return impl_->fail(ErrorKind::DuplicateName,
-                                   "A file named " + newCanonicalPath + " already exists.");
-            }
-        }
-
-        if (impl_->fileIndex.contains(newCanonicalPath))
-        {
-            return impl_->fail(ErrorKind::DuplicateName,
-                               "An entry named " + newCanonicalPath + " already exists.");
-        }
-
-        // Add the new index entry before removing the old one
-        try
-        {
-            if (!impl_->fileIndex.add(newCanonicalPath, &file))
-            {
-                return false;
-            }
-        }
-        catch (...)
-        {
-            if (impl_->fileIndex.find(newCanonicalPath) == &file)
-            {
-                impl_->fileIndex.remove(newCanonicalPath);
-            }
-
-            throw;
-        }
-
-        // Remove the old index entry
-        if (!impl_->fileIndex.remove(oldCanonicalPath))
-        {
-            impl_->fileIndex.remove(newCanonicalPath);
-            return false;
-        }
-
-        // Update the FileNode after the index is consistent
-        file.name.swap(renamedName);
-        file.extension.swap(renamedExtension);
-
+    if (oldCanonicalPath == newCanonicalPath)
+    {
         return true;
     }
 
-    return false;
+    // Check for an existing file with the new name in O(F)
+    const FileNode *duplicate = directory->files->findIf(
+        [&](const FileNode &otherFile)
+        {
+            return &otherFile != &file && otherFile.name == newName && otherFile.extension == newExtension;
+        });
+
+    if (duplicate != nullptr)
+    {
+        return impl_->fail(ErrorKind::DuplicateName,
+                           "A file named " + newCanonicalPath + " already exists.");
+    }
+
+    if (impl_->fileIndex.contains(newCanonicalPath))
+    {
+        return impl_->fail(ErrorKind::DuplicateName,
+                           "An entry named " + newCanonicalPath + " already exists.");
+    }
+
+    // Add the new index entry before removing the old one
+    try
+    {
+        if (!impl_->fileIndex.add(newCanonicalPath, &file))
+        {
+            return false;
+        }
+    }
+    catch (...)
+    {
+        if (impl_->fileIndex.find(newCanonicalPath) == &file)
+        {
+            impl_->fileIndex.remove(newCanonicalPath);
+        }
+
+        throw;
+    }
+
+    // Remove the old index entry
+    if (!impl_->fileIndex.remove(oldCanonicalPath))
+    {
+        impl_->fileIndex.remove(newCanonicalPath);
+        return false;
+    }
+
+    // Update the FileNode after the index is consistent
+    file.name.swap(renamedName);
+    file.extension.swap(renamedExtension);
+
+    return true;
 }
 
 FileNode *FileSystem::copyFile(const std::string &sourceFilePath, const std::string &destinationDirectoryPath, const std::string &newName)
