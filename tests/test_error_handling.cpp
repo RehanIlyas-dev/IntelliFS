@@ -95,8 +95,11 @@ int main()
 
     // Permission simulation, exception type and persistence round-trip.
     {
-        const std::string meta = "/tmp/opencode/test_m72_meta.bin";
-        const std::string blocks = "/tmp/opencode/test_m72_blocks.bin";
+        const std::filesystem::path testDirectory =
+            std::filesystem::temp_directory_path() / "intellifs_error_handling_test";
+        std::filesystem::create_directories(testDirectory);
+        const std::string meta = (testDirectory / "test_m72_meta.bin").string();
+        const std::string blocks = (testDirectory / "test_m72_blocks.bin").string();
 
         {
             FileSystem fs(8);
@@ -153,10 +156,8 @@ int main()
             assert(content == "updated");
         }
 
-        std::filesystem::remove(meta);
-        std::filesystem::remove(blocks);
-        std::filesystem::remove(meta + ".bak");
-        std::filesystem::remove(blocks + ".bak");
+        std::error_code cleanupError;
+        std::filesystem::remove_all(testDirectory, cleanupError);
     }
 
     // Copy and index consistency after a rejected duplicate.
