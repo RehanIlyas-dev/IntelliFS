@@ -9,9 +9,12 @@
 
 bool FileSystem::createSymbolicLink(const std::string &linkDirectoryPath, const std::string &linkName, const std::string &targetPath)
 {
+    impl_->clearError();
+
     if (linkName.empty() || linkName == "." || linkName == ".." || linkName.find('/') != std::string::npos)
     {
-        return false;
+        return impl_->fail(ErrorKind::InvalidPath,
+                           "Link name must be non-empty and cannot contain slashes.");
     }
 
     // Resolve the directory that will contain the link.
@@ -19,32 +22,27 @@ bool FileSystem::createSymbolicLink(const std::string &linkDirectoryPath, const 
 
     if (parent == nullptr)
     {
-        return false;
+        return impl_->fail(ErrorKind::InvalidPath,
+                           "Link directory not found: " + linkDirectoryPath);
     }
 
     const std::string directoryPath = impl_->getDirectoryPath(parent);
 
     const std::string linkPath = directoryPath + "/" + linkName;
 
-    // A symbolic link cannot overwrite a physical file.
-    if (impl_->fileIndex.find(linkPath) != nullptr)
+    // A symbolic link cannot overwrite a physical file, directory or another link.
+    bool duplicate = impl_->fileIndex.find(linkPath) != nullptr ||
+                     impl_->symbolicLinkTargets.contains(linkPath);
+
+    for (Directory *child = parent->firstChild; child != nullptr && !duplicate; child = child->nextSibling)
     {
-        return false;
+        duplicate = child->name == linkName;
     }
 
-    // A symbolic link cannot have the same name as a directory.
-    for (Directory *child = parent->firstChild; child != nullptr; child = child->nextSibling)
+    if (duplicate)
     {
-        if (child->name == linkName)
-        {
-            return false;
-        }
-    }
-
-    // A symbolic link cannot replace another link.
-    if (impl_->symbolicLinkTargets.contains(linkPath))
-    {
-        return false;
+        return impl_->fail(ErrorKind::DuplicateName,
+                           "An entry named " + linkPath + " already exists.");
     }
 
     // Normalize the target. A missing final target is allowed.
@@ -52,7 +50,8 @@ bool FileSystem::createSymbolicLink(const std::string &linkDirectoryPath, const 
 
     if (!impl_->normalizeLinkTargetPath(targetPath, canonicalTargetPath))
     {
-        return false;
+        return impl_->fail(ErrorKind::InvalidPath,
+                           "Invalid symbolic link target: " + targetPath);
     }
 
     // Get graph vertex IDs for the link and its target.

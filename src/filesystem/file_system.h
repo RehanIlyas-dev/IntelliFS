@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "file_search_result.h"
+#include "file_system_errors.h"
 
 struct Block;
 struct Directory;
@@ -87,6 +88,16 @@ public:
                    const std::string &blockContentsPath,
                    bool *recoveredFromBackup = nullptr,
                    std::string *errorMessage = nullptr);
+
+    // Permission simulation
+    bool setReadOnly(const std::string &path, bool readOnly);
+    bool isReadOnly(const std::string &path) const;
+
+    // Typed error reporting for the last filesystem operation.
+    ErrorKind lastErrorKind() const;
+    std::string lastErrorText() const;
+    void throwLastError() const;
+    int requiredBlocksFor(std::size_t contentBytes) const;
 
     // File content access
     bool readFileContent(const std::string &filePath, std::string &content) const;

@@ -12,7 +12,9 @@
 #include "../filesystem/path_resolver.h"
 #include "../filesystem/symbolic_link.h"
 #include "directory_tree_model.h"
+#include "duplicate_name_dialog.h"
 #include "entry_dialogs.h"
+#include "error_reporter.h"
 #include "file_filter_proxy_model.h"
 #include "file_list_model.h"
 #include "file_properties_dialog.h"
@@ -51,6 +53,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <exception>
 #include <functional>
 #include <initializer_list>
 #include <memory>
@@ -179,6 +182,7 @@ MainWindow::MainWindow(FileSystem &fileSystem, QWidget *parent)
       moveAction_(nullptr),
       moveToBinAction_(nullptr),
       recycleBinAction_(nullptr),
+      toggleReadOnlyAction_(nullptr),
       createLinkAction_(nullptr),
       deleteLinkAction_(nullptr),
       propertiesAction_(nullptr),
@@ -320,25 +324,7 @@ void MainWindow::setupFilterBar()
     filterRow->addWidget(advancedButton);
     filterRow->addWidget(clearButton);
 
-    // Keep the recycle-bin controls in the central window, not only on the
-    // toolbar where they can be hidden by toolbar overflow.
-    auto *recycleBinRow = new QHBoxLayout();
-    auto *moveSelectedToBinButton =
-        new QPushButton(tr("Move Selected to Recycle Bin"), central);
-    auto *openRecycleBinButton =
-        new QPushButton(tr("Open Recycle Bin"), central);
-
-    recycleBinRow->addWidget(moveSelectedToBinButton);
-    recycleBinRow->addWidget(openRecycleBinButton);
-    recycleBinRow->addStretch();
-
-    layout->insertLayout(1, recycleBinRow);
-    layout->insertLayout(2, filterRow);
-
-    connect(moveSelectedToBinButton, &QPushButton::clicked,
-            this, &MainWindow::moveSelectedToRecycleBin);
-    connect(openRecycleBinButton, &QPushButton::clicked,
-            this, &MainWindow::openRecycleBin);
+    layout->insertLayout(1, filterRow);
 
     connect(searchButton, &QPushButton::clicked, this, &MainWindow::showSearchResults);
     connect(searchLineEdit_, &QLineEdit::returnPressed, this, &MainWindow::showSearchResults);
@@ -374,6 +360,11 @@ void MainWindow::setupFilterBar()
 
 void MainWindow::setupContextMenus()
 {
+    toggleReadOnlyAction_ = new QAction(
+        style_icons::icon(style_icons::Role::Properties), tr("Toggle Read-only"), this);
+    connect(toggleReadOnlyAction_, &QAction::triggered,
+            this, &MainWindow::toggleReadOnlyForSelected);
+
     directoryTreeView_->setContextMenuPolicy(Qt::CustomContextMenu);
     fileTableView_->setContextMenuPolicy(Qt::CustomContextMenu);
 
@@ -433,6 +424,9 @@ void MainWindow::showDirectoryContextMenu(const QPoint &position)
             QAction *moveDirectoryToBin = menu.addAction(tr("Move Directory to Recycle Bin"));
             connect(moveDirectoryToBin, &QAction::triggered, this,
                     [this]() { moveCurrentDirectoryToRecycleBin(); });
+            QAction *toggleDirectoryReadOnly = menu.addAction(tr("Toggle Directory Read-only"));
+            connect(toggleDirectoryReadOnly, &QAction::triggered, this,
+                    [this]() { toggleReadOnlyForDirectory(); });
             menu.addSeparator();
         }
 
@@ -492,6 +486,7 @@ void MainWindow::showFileContextMenu(const QPoint &position)
         menu.addSeparator();
         menu.addAction(createLinkAction_);
         menu.addAction(propertiesAction_);
+        menu.addAction(toggleReadOnlyAction_);
     }
 
     menu.exec(fileTableView_->viewport()->mapToGlobal(position));
@@ -769,6 +764,7 @@ void MainWindow::showProperties()
             QStringLiteral("Unknown"),
             QStringLiteral("Unknown"),
             tr("Target: %1").arg(target),
+            QStringLiteral("N/A"),
             this);
         dialog.exec();
         return;
@@ -801,6 +797,7 @@ void MainWindow::showProperties()
         formatTime(node->createdAt),
         formatTime(node->modifiedAt),
         tr("First block: %1").arg(firstBlockId),
+        node->readOnly ? tr("Yes") : tr("No"),
         this);
     dialog.exec();
 }
@@ -828,7 +825,21 @@ void MainWindow::finishOperation(bool success,
 {
     statusLabel_->setText(success ? successMessage
                                   : (failureMessage.isEmpty() ? genericFailure() : failureMessage));
-    refreshViews();
+
+    try
+    {
+        refreshViews();
+    }
+    catch (const FileSystemException &error)
+    {
+        statusLabel_->setText(QString::fromUtf8(error.what()));
+        ErrorReporter::show(this, error);
+    }
+    catch (const std::exception &error)
+    {
+        statusLabel_->setText(QString::fromUtf8(error.what()));
+        ErrorReporter::showGeneric(this, QString::fromUtf8(error.what()));
+    }
 }
 
 void MainWindow::runCommand(std::shared_ptr<Command> command,
@@ -841,7 +852,66 @@ void MainWindow::runCommand(std::shared_ptr<Command> command,
         return;
     }
 
-    finishOperation(commandHistory_.executeCommand(command), successMessage, failureMessage);
+    bool executed = false;
+
+    try
+    {
+        executed = commandHistory_.executeCommand(command);
+    }
+    catch (const FileSystemException &error)
+    {
+        finishOperation(false, successMessage, QString::fromUtf8(error.what()));
+        ErrorReporter::show(this, error);
+        return;
+    }
+    catch (const std::exception &error)
+    {
+        const QString detail = QString::fromUtf8(error.what());
+        finishOperation(false, successMessage, detail);
+        ErrorReporter::showGeneric(this, detail);
+        return;
+    }
+
+    finishOperation(executed, successMessage, failureMessage);
+}
+
+QStringList MainWindow::entryNamesIn(const std::string &directoryPath) const
+{
+    QStringList names;
+    Directory *directory = fileSystem_.findDirectory(directoryPath);
+
+    if (directory == nullptr)
+    {
+        return names;
+    }
+
+    if (directory->files != nullptr)
+    {
+        for (int i = 0; i < directory->files->size(); i++)
+        {
+            const FileNode &file = directory->files->get(i);
+            names.append(QString::fromStdString(file.name + file.extension));
+        }
+    }
+
+    for (Directory *child = directory->firstChild;
+         child != nullptr;
+         child = child->nextSibling)
+    {
+        names.append(QString::fromStdString(child->name));
+    }
+
+    const LinkedList<SymbolicLink> *links = fileSystem_.listSymbolicLinks(directoryPath);
+
+    if (links != nullptr)
+    {
+        for (int i = 0; i < links->size(); i++)
+        {
+            names.append(QString::fromStdString(links->get(i).name));
+        }
+    }
+
+    return names;
 }
 
 QString MainWindow::validateTransfer(const std::string &source,
@@ -1327,7 +1397,7 @@ void MainWindow::createDirectory()
         return;
     }
 
-    const std::string cleanName = dialog.name().toStdString();
+    std::string cleanName = dialog.name().toStdString();
     const std::string parent = trimTrailingSlash(dialog.parentPath().toStdString());
 
     if (fileSystem_.findDirectory(parent) == nullptr)
@@ -1336,8 +1406,25 @@ void MainWindow::createDirectory()
         return;
     }
 
+    Directory *created = fileSystem_.createDirectory(parent, cleanName);
+
+    if (created == nullptr && fileSystem_.lastErrorKind() == ErrorKind::DuplicateName)
+    {
+        DuplicateNameDialog duplicate(
+            QString::fromStdString(cleanName),
+            QString::fromStdString(parent + "/" + cleanName),
+            entryNamesIn(parent),
+            this);
+
+        if (duplicate.exec() == QDialog::Accepted)
+        {
+            cleanName = duplicate.name().toStdString();
+            created = fileSystem_.createDirectory(parent, cleanName);
+        }
+    }
+
     finishOperation(
-        fileSystem_.createDirectory(parent, cleanName) != nullptr,
+        created != nullptr,
         tr("Directory created. Directory operations are not part of command undo history yet."),
         tr("Could not create directory. The name may already be used."));
 }
@@ -1359,6 +1446,31 @@ void MainWindow::createFile()
     std::string extension;
 
     splitFilePath(path.toStdString(), directoryPath, fileName, extension);
+
+    const std::string destinationPath = directoryPath + "/" + fileName + extension;
+
+    if (fileSystem_.findFile(destinationPath) != nullptr ||
+        fileSystem_.isSymbolicLink(destinationPath))
+    {
+        DuplicateNameDialog duplicate(
+            QString::fromStdString(fileName + extension),
+            QString::fromStdString(destinationPath),
+            entryNamesIn(directoryPath),
+            this);
+
+        if (duplicate.exec() != QDialog::Accepted)
+        {
+            return;
+        }
+
+        const QString resolvedPath = dialog.parentPath() + "/" + duplicate.name();
+
+        if (!splitFilePath(resolvedPath.toStdString(), directoryPath, fileName, extension))
+        {
+            statusLabel_->setText(tr("Enter a valid file name with an extension."));
+            return;
+        }
+    }
 
     QDialog contentDialog(this);
     contentDialog.setWindowTitle(tr("Initial Content"));
@@ -1654,6 +1766,59 @@ void MainWindow::openRecycleBin()
     refreshViews();
     statusLabel_->setText(
         tr("Recycle Bin: %1 file(s).").arg(fileSystem_.recycleBinEntryCount()));
+}
+
+void MainWindow::toggleReadOnlyForSelected()
+{
+    if (selectedEntryName_.isEmpty())
+    {
+        statusLabel_->setText(tr("Select a file first."));
+        return;
+    }
+
+    const std::string path = pathEdit_->text().trimmed().toStdString();
+    const bool current = fileSystem_.isReadOnly(path);
+
+    if (!fileSystem_.setReadOnly(path, !current))
+    {
+        statusLabel_->setText(
+            tr("Could not change permissions: %1")
+                .arg(QString::fromStdString(fileSystem_.lastErrorText())));
+        return;
+    }
+
+    finishOperation(
+        true,
+        current ? tr("Read-only flag removed.")
+                : tr("Read-only flag set."));
+}
+
+void MainWindow::toggleReadOnlyForDirectory()
+{
+    const std::string path =
+        trimTrailingSlash(currentDirectoryPath_.trimmed().toStdString());
+
+    if (path == "/Root")
+    {
+        statusLabel_->setText(
+            tr("The Root directory's permissions cannot be changed."));
+        return;
+    }
+
+    const bool current = fileSystem_.isReadOnly(path);
+
+    if (!fileSystem_.setReadOnly(path, !current))
+    {
+        statusLabel_->setText(
+            tr("Could not change permissions: %1")
+                .arg(QString::fromStdString(fileSystem_.lastErrorText())));
+        return;
+    }
+
+    finishOperation(
+        true,
+        current ? tr("Read-only flag removed.")
+                : tr("Read-only flag set."));
 }
 
 void MainWindow::createSymbolicLink()

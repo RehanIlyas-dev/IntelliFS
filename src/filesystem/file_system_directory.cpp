@@ -7,28 +7,34 @@
 // Directory creation
 Directory *FileSystem::createDirectory(const std::string &parentPath, const std::string &directoryName)
 {
-    if (directoryName.empty())
-    {
-        return nullptr;
-    }
+    impl_->clearError();
 
-    if (directoryName.find('/') != std::string::npos)
+    if (directoryName.empty() || directoryName.find('/') != std::string::npos)
     {
-        return nullptr;
+        return impl_->failPtr<Directory>(ErrorKind::InvalidPath,
+                                         "Directory name must be non-empty and cannot contain slashes.");
     }
 
     Directory *parent = impl_->resolveDirectory(parentPath);
 
     if (parent == nullptr)
     {
-        return nullptr;
+        return impl_->failPtr<Directory>(ErrorKind::InvalidPath,
+                                         "Parent directory not found: " + parentPath);
+    }
+
+    if (parent->readOnly)
+    {
+        return impl_->failPtr<Directory>(ErrorKind::PermissionDenied,
+                                         "Parent directory is read-only: " + parentPath);
     }
 
     const std::string newDirectoryPath = impl_->getDirectoryPath(parent) + "/" + directoryName;
 
     if (impl_->symbolicLinkTargets.contains(newDirectoryPath))
     {
-        return nullptr;
+        return impl_->failPtr<Directory>(ErrorKind::DuplicateName,
+                                         "An entry named " + newDirectoryPath + " already exists.");
     }
 
     if (parent->symbolicLinks != nullptr)
@@ -37,7 +43,8 @@ Directory *FileSystem::createDirectory(const std::string &parentPath, const std:
         {
             if (parent->symbolicLinks->get(i).name == directoryName)
             {
-                return nullptr;
+                return impl_->failPtr<Directory>(ErrorKind::DuplicateName,
+                                                 "An entry named " + newDirectoryPath + " already exists.");
             }
         }
     }
@@ -49,7 +56,8 @@ Directory *FileSystem::createDirectory(const std::string &parentPath, const std:
     {
         if (current->name == directoryName)
         {
-            return nullptr;
+            return impl_->failPtr<Directory>(ErrorKind::DuplicateName,
+                                             "A directory named " + newDirectoryPath + " already exists.");
         }
 
         current = current->nextSibling;
@@ -84,6 +92,12 @@ bool FileSystem::renameDirectory(const std::string &directoryPath, const std::st
     if (directory == nullptr || directory == root)
     {
         return false;
+    }
+
+    if (directory->readOnly || (directory->parent != nullptr && directory->parent->readOnly))
+    {
+        return impl_->fail(ErrorKind::PermissionDenied,
+                           "Directory is read-only: " + directoryPath);
     }
 
     if (impl_->hasSymbolicLinksInSubtree(directory))
@@ -308,6 +322,12 @@ Directory *FileSystem::copyDirectory(const std::string &sourceDirectoryPath, con
         return nullptr;
     }
 
+    if (source->readOnly || destinationParent->readOnly)
+    {
+        return impl_->failPtr<Directory>(ErrorKind::PermissionDenied,
+                                         "Source or destination directory is read-only.");
+    }
+
     if (impl_->hasSymbolicLinksInSubtree(source))
     {
         return nullptr;
@@ -425,6 +445,12 @@ bool FileSystem::deleteDirectory(const std::string &directoryPath)
         return false;
     }
 
+    if (directory->readOnly || (directory->parent != nullptr && directory->parent->readOnly))
+    {
+        return impl_->fail(ErrorKind::PermissionDenied,
+                           "Directory is read-only: " + directoryPath);
+    }
+
     const std::string canonicalPath = impl_->getDirectoryPath(directory);
 
     impl_->cleanupDirectory(directory);
@@ -449,6 +475,12 @@ bool FileSystem::moveDirectory(const std::string &sourceDirectoryPath, const std
     if (source == nullptr || destinationParent == nullptr || source == root || source->parent == nullptr)
     {
         return false;
+    }
+
+    if (source->readOnly || source->parent->readOnly || destinationParent->readOnly)
+    {
+        return impl_->fail(ErrorKind::PermissionDenied,
+                           "Source or destination directory is read-only.");
     }
 
     if (impl_->hasSymbolicLinksInSubtree(source))
